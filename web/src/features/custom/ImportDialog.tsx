@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { reportError } from "@/lib/errors";
+import { useAppStore } from "@/store/app-store";
 import { invalidateContent } from "./refresh";
 
 interface Props {
@@ -39,7 +40,7 @@ export function ImportDialog({ sourceId, open, onOpenChange }: Props) {
       });
       if (!file) return;
       await api.importFile(file, sourceId, nameOverride.trim() || undefined);
-      await invalidateContent(queryClient);
+      await Promise.all([invalidateContent(queryClient), useAppStore.getState().loadSources()]);
       toast.success("Fichier importé");
       onOpenChange(false);
     } catch (e) {

@@ -39,3 +39,30 @@ it("routes edit on a group to the group dialog and deleteGroup to the delete dia
   act(() => openDialog("deleteGroup", group));
   expect(await screen.findByText("Supprimer « Sports »")).toBeInTheDocument();
 });
+
+const chanA: Channel = {
+  id: 1, name: "Alpha", url: "http://a", group: null, image: null,
+  media_type: MediaType.Livestream, source_id: 4, favorite: false, hidden: false,
+};
+const chanB: Channel = { ...chanA, id: 2, name: "Beta", url: "http://b" };
+
+it("resets the edit form for each opening", async () => {
+  const { userEvent } = { userEvent: (await import("@testing-library/user-event")).default };
+  host();
+  act(() => openDialog("edit", chanA));
+  expect(await screen.findByDisplayValue("Alpha")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  act(() => openDialog("edit", chanB));
+  expect(await screen.findByDisplayValue("Beta")).toBeInTheDocument();
+  expect(screen.queryByDisplayValue("Alpha")).not.toBeInTheDocument();
+});
+
+it("reopens the add dialog with an empty form", async () => {
+  const userEvent = (await import("@testing-library/user-event")).default;
+  host();
+  act(() => openAddChannel(4));
+  await userEvent.type(await screen.findByLabelText("Nom"), "Typed");
+  await userEvent.keyboard("{Escape}");
+  act(() => openAddChannel(4));
+  expect(await screen.findByLabelText("Nom")).toHaveValue("");
+});

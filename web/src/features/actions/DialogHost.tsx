@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Channel } from "@/api/types";
 import { MediaType } from "@/api/types";
 import { DeleteGroupDialog } from "@/features/custom/DeleteGroupDialog";
@@ -15,6 +15,7 @@ interface Active {
   kind: DialogKind;
   channel: Channel;
   open: boolean;
+  seq: number;
 }
 
 const KINDS: DialogKind[] = ["epg", "restream", "edit", "deleteGroup"];
@@ -23,18 +24,21 @@ interface ActiveCustom {
   kind: CustomOpener;
   sourceId: number;
   open: boolean;
+  seq: number;
 }
 
 /** Renders the dialog requested through openDialog(). Mount once. */
 export function DialogHost() {
   const [active, setActive] = useState<Active | null>(null);
   const [custom, setCustom] = useState<ActiveCustom | null>(null);
+  // Changes per opening so form state never leaks from one opening to the next.
+  const seqRef = useRef(0);
 
   useEffect(() => {
     const unregister = KINDS.map((kind) =>
       registerDialog(kind, (channel) => {
         setCustom(null);
-        setActive({ kind, channel, open: true });
+        setActive({ kind, channel, open: true, seq: ++seqRef.current });
       }),
     );
     // Actions, not dialogs: they share the registry but render nothing.
@@ -50,7 +54,7 @@ export function DialogHost() {
     unregister.push(
       onCustomDialog((kind, sourceId) => {
         setActive(null);
-        setCustom({ kind, sourceId, open: true });
+        setCustom({ kind, sourceId, open: true, seq: ++seqRef.current });
       }),
     );
     return () => unregister.forEach((u) => u());
@@ -60,10 +64,10 @@ export function DialogHost() {
     const onOpenChange = (open: boolean) => setCustom((c) => (c ? { ...c, open } : c));
     const { sourceId, open } = custom;
     if (custom.kind === "addChannel")
-      return <EditChannelDialog mode="add" sourceId={sourceId} open={open} onOpenChange={onOpenChange} />;
+      return <EditChannelDialog key={custom.seq} mode="add" sourceId={sourceId} open={open} onOpenChange={onOpenChange} />;
     if (custom.kind === "addGroup")
-      return <EditGroupDialog mode="add" sourceId={sourceId} open={open} onOpenChange={onOpenChange} />;
-    return <ImportDialog sourceId={sourceId} open={open} onOpenChange={onOpenChange} />;
+      return <EditGroupDialog key={custom.seq} mode="add" sourceId={sourceId} open={open} onOpenChange={onOpenChange} />;
+    return <ImportDialog key={custom.seq} sourceId={sourceId} open={open} onOpenChange={onOpenChange} />;
   }
 
   if (!active) return null;
@@ -83,6 +87,7 @@ export function DialogHost() {
       if (c.media_type === MediaType.Group)
         return (
           <EditGroupDialog
+            key={active.seq}
             mode="edit"
             group={{ id: c.id, name: c.name, image: c.image, source_id: c.source_id, hidden: c.hidden }}
             sourceId={sourceId}
@@ -90,10 +95,10 @@ export function DialogHost() {
             onOpenChange={props.onOpenChange}
           />
         );
-      return <EditChannelDialog mode="edit" channel={c} sourceId={sourceId} open={props.open} onOpenChange={props.onOpenChange} />;
+      return <EditChannelDialog key={active.seq} mode="edit" channel={c} sourceId={sourceId} open={props.open} onOpenChange={props.onOpenChange} />;
     }
     case "deleteGroup":
-      return <DeleteGroupDialog group={active.channel} open={props.open} onOpenChange={props.onOpenChange} />;
+      return <DeleteGroupDialog key={active.seq} group={active.channel} open={props.open} onOpenChange={props.onOpenChange} />;
     default:
       return null;
   }

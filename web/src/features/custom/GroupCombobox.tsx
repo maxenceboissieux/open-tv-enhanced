@@ -58,7 +58,7 @@ export function GroupCombobox({ sourceId, value, onChange, excludeId, label = "G
           aria-expanded={open}
           className="w-full justify-between font-normal"
         >
-          {value?.name ?? "Aucun groupe"}
+          {value ? value.name || "Groupe sélectionné" : "Aucun groupe"}
           <ChevronsUpDown className="size-4 opacity-50" />
         </Button>
       </PopoverTrigger>

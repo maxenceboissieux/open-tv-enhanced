@@ -36,7 +36,12 @@ export function EditChannelDialog({ mode, channel, sourceId, open, onOpenChange 
   const [url, setUrl] = useState(channel?.url ?? "");
   const [image, setImage] = useState(channel?.image ?? "");
   const [mediaType, setMediaType] = useState<number>(channel?.media_type ?? MediaType.Livestream);
-  const [group, setGroup] = useState<IdName | null>(null);
+  // Keep the id even when the group name is not known yet, so saving never drops it.
+  const [group, setGroup] = useState<IdName | null>(
+    channel?.group_id != null ? { id: channel.group_id, name: channel.group ?? "" } : null,
+  );
+  const [loading, setLoading] = useState(editing);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [referrer, setReferrer] = useState("");
   const [userAgent, setUserAgent] = useState("");
   const [origin, setOrigin] = useState("");
@@ -50,6 +55,8 @@ export function EditChannelDialog({ mode, channel, sourceId, open, onOpenChange 
   useEffect(() => {
     if (!editing || !channel?.id || !open) return;
     let cancelled = false;
+    setLoading(true);
+    setLoadFailed(false);
     api
       .getCustomChannelExtraData(channel.id, channel.group_id ?? null)
       .then((d) => {
@@ -63,9 +70,13 @@ export function EditChannelDialog({ mode, channel, sourceId, open, onOpenChange 
           setShowHeaders(true);
         }
         if (d.group?.id != null) setGroup({ id: d.group.id, name: d.group.name });
+        setLoading(false);
       })
       .catch((e) => {
-        if (!cancelled) reportError(e);
+        if (cancelled) return;
+        setLoadFailed(true);
+        setLoading(false);
+        reportError(e);
       });
     return () => {
       cancelled = true;
@@ -104,7 +115,7 @@ export function EditChannelDialog({ mode, channel, sourceId, open, onOpenChange 
     };
   }, [cleanName, cleanUrl, unchanged, sourceId]);
 
-  const valid = !!cleanName && !!cleanUrl && !exists && !checking;
+  const valid = !!cleanName && !!cleanUrl && !exists && !checking && !loading && !loadFailed;
 
   async function save() {
     if (!valid) return;
@@ -168,6 +179,11 @@ export function EditChannelDialog({ mode, channel, sourceId, open, onOpenChange 
           <div className="space-y-1">
             <Label htmlFor="ch-url">URL</Label>
             <Input id="ch-url" value={url} onChange={(e) => setUrl(e.target.value)} />
+            {loadFailed && (
+              <p role="alert" className="text-sm text-red-400">
+                Impossible de charger les détails de la chaîne
+              </p>
+            )}
             {exists && (
               <p role="alert" className="text-sm text-red-400">
                 Cette chaîne existe déjà
@@ -192,6 +208,11 @@ export function EditChannelDialog({ mode, channel, sourceId, open, onOpenChange 
               <option value={MediaType.Movie} className="bg-neutral-900">
                 Film
               </option>
+              {mediaType !== MediaType.Livestream && mediaType !== MediaType.Movie && (
+                <option value={mediaType} className="bg-neutral-900">
+                  Autre ({mediaType})
+                </option>
+              )}
             </select>
           </div>
           <div className="space-y-1">

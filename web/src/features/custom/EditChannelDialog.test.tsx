@@ -34,8 +34,12 @@ it("blocks saving a duplicate channel", async () => {
   renderDialog();
   await fill("News", "http://n");
   expect(await screen.findByText("Cette chaîne existe déjà")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+  const save = screen.getByRole("button", { name: "Enregistrer" });
+  expect(save).toBeDisabled();
+  // Attempt a submit through the form (Enter in the field) as well.
+  await userEvent.type(screen.getByLabelText("URL"), "{Enter}");
   expect(invoke).not.toHaveBeenCalledWith("add_custom_channel", expect.anything());
+  expect(screen.getByText("Cette chaîne existe déjà")).toBeInTheDocument();
 });
 
 it("sends headers as undefined when all header fields are empty", async () => {
@@ -79,4 +83,55 @@ it("loads headers and group when editing", async () => {
   expect(screen.getByRole("checkbox", { name: "Ignorer les erreurs SSL" })).toBeChecked();
   expect(invoke).toHaveBeenCalledWith("get_custom_channel_extra_data", { id: 5, groupId: 3 });
   expect(invoke).not.toHaveBeenCalledWith("channel_exists", expect.anything());
+});
+
+const editChannel: Channel = {
+  id: 5, name: "News", url: "http://n", group: null, image: null,
+  media_type: MediaType.Livestream, source_id: 7, group_id: 3, favorite: false, hidden: false,
+};
+
+it("keeps Save disabled until the extra data is loaded", async () => {
+  let resolve!: (v: unknown) => void;
+  vi.mocked(invoke).mockImplementation((cmd: string) =>
+    cmd === "get_custom_channel_extra_data"
+      ? new Promise((r) => { resolve = r; })
+      : Promise.resolve(undefined),
+  );
+  renderDialog({ mode: "edit", channel: editChannel });
+  const save = screen.getByRole("button", { name: "Enregistrer" });
+  expect(save).toBeDisabled();
+  resolve({ headers: null, group: { id: 3, name: "Sports", image: null, hidden: false } });
+  await waitFor(() => expect(save).toBeEnabled());
+});
+
+it("keeps Save disabled and shows an error when loading the extra data fails", async () => {
+  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    if (cmd === "get_custom_channel_extra_data") throw "boom";
+    return undefined;
+  });
+  renderDialog({ mode: "edit", channel: editChannel });
+  expect(await screen.findByText("Impossible de charger les détails de la chaîne")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+});
+
+it("keeps group_id when the extra data has no group", async () => {
+  vi.mocked(invoke).mockImplementation(async (cmd: string) =>
+    cmd === "get_custom_channel_extra_data" ? { headers: null, group: null } : undefined,
+  );
+  const user = userEvent.setup();
+  renderDialog({ mode: "edit", channel: editChannel });
+  const save = screen.getByRole("button", { name: "Enregistrer" });
+  await waitFor(() => expect(save).toBeEnabled());
+  await user.click(save);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("edit_custom_channel", expect.anything()));
+  const call = vi.mocked(invoke).mock.calls.find((c) => c[0] === "edit_custom_channel")!;
+  expect((call[1] as { channel: { data: Channel } }).channel.data.group_id).toBe(3);
+});
+
+it("keeps an unsupported media type as an option", async () => {
+  vi.mocked(invoke).mockImplementation(async (cmd: string) =>
+    cmd === "get_custom_channel_extra_data" ? { headers: null, group: null } : undefined,
+  );
+  renderDialog({ mode: "edit", channel: { ...editChannel, media_type: MediaType.Serie } });
+  expect(screen.getByLabelText("Type")).toHaveValue(String(MediaType.Serie));
 });
