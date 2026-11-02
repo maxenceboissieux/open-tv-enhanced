@@ -292,9 +292,9 @@ pub fn backfill_on(conn: &mut rusqlite::Connection, index: &LogoIndex) -> anyhow
     let pending = crate::sql::live_channels_without_logo(conn)?;
     let mut done = 0;
     for chunk in pending.chunks(BACKFILL_BATCH) {
-        let rows: Vec<(i64, String)> = chunk
+        let rows: Vec<(i64, String, String)> = chunk
             .iter()
-            .map(|(id, name)| (*id, index.find(name).unwrap_or_default()))
+            .map(|(id, name)| (*id, name.clone(), index.find(name).unwrap_or_default()))
             .collect();
         let tx = conn.transaction()?;
         crate::sql::set_logos(&tx, &rows)?;
@@ -556,5 +556,35 @@ mod tests {
         assert_eq!(get(3), None);
         assert_eq!(get(4), Some("x".to_string()));
         assert_eq!(backfill_on(&mut conn, &idx).unwrap(), 0);
+    }
+
+    #[test]
+    fn set_logos_ignores_stale_rows() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::sql::create_structure_on(&conn).unwrap();
+        crate::sql::migrations().to_latest(&mut conn).unwrap();
+        for name in ["TF1", "Canal+"] {
+            conn.execute(
+                "INSERT INTO channels (name, url, media_type) VALUES (?1, 'http://x', 0)",
+                [name],
+            )
+            .unwrap();
+        }
+        let pending = crate::sql::live_channels_without_logo(&conn).unwrap();
+        assert_eq!(pending.len(), 2);
+        // Between read and write: row 1 is replaced by another channel, row 2 gets a logo.
+        conn.execute("UPDATE channels SET name = 'Other' WHERE id = 1", []).unwrap();
+        conn.execute("UPDATE channels SET logo = 'fresh' WHERE id = 2", []).unwrap();
+        let rows: Vec<(i64, String, String)> =
+            pending.into_iter().map(|(i, n)| (i, n, "stale".into())).collect();
+        let tx = conn.transaction().unwrap();
+        crate::sql::set_logos(&tx, &rows).unwrap();
+        tx.commit().unwrap();
+        let get = |id: i64| -> Option<String> {
+            conn.query_row("SELECT logo FROM channels WHERE id = ?1", [id], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(get(1), None);
+        assert_eq!(get(2), Some("fresh".to_string()));
     }
 }

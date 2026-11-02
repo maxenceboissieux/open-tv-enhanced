@@ -1870,10 +1870,14 @@ pub fn live_channels_without_logo(conn: &rusqlite::Connection) -> Result<Vec<(i6
     Ok(rows)
 }
 
-pub fn set_logos(tx: &Transaction, rows: &[(i64, String)]) -> Result<()> {
-    let mut stmt = tx.prepare("UPDATE channels SET logo = ?1 WHERE id = ?2")?;
-    for (id, logo) in rows {
-        stmt.execute(params![logo, id])?;
+/// Rows are (id, name as read, logo). Guarded so a row whose id was reused by another
+/// channel, or that already got a logo, is left untouched.
+pub fn set_logos(tx: &Transaction, rows: &[(i64, String, String)]) -> Result<()> {
+    let mut stmt = tx.prepare(
+        "UPDATE channels SET logo = ?1 WHERE id = ?2 AND name = ?3 AND logo IS NULL AND media_type = 0",
+    )?;
+    for (id, name, logo) in rows {
+        stmt.execute(params![logo, id, name])?;
     }
     Ok(())
 }

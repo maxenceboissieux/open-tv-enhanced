@@ -231,7 +231,9 @@ async fn backfill_logos(app: AppHandle) -> Result<usize, String> {
     .map_err(|e| e.to_string())?
     .map_err(map_err_frontend)?;
     if n > 0 {
-        app.emit("logos_updated", n).map_err(|e| e.to_string())?;
+        if let Err(e) = app.emit("logos_updated", n) {
+            crate::log::log(format!("failed to emit logos_updated: {e}"));
+        }
     }
     Ok(n)
 }
