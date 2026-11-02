@@ -6,7 +6,7 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use tokio::sync::Mutex;
 
@@ -32,12 +32,11 @@ struct State {
     index: Option<(Arc<LogoIndex>, i64)>,
     /// Time of the last failed fetch, to avoid hammering an unreachable host.
     last_failure: Option<i64>,
+    /// A background refresh of a stale cache is running.
+    refreshing: bool,
 }
 
-static STATE: Mutex<State> = Mutex::const_new(State {
-    index: None,
-    last_failure: None,
-});
+static STATE: LazyLock<Arc<Mutex<State>>> = LazyLock::new(|| Arc::new(Mutex::new(State::default())));
 
 pub fn cache_dir() -> Result<PathBuf> {
     let dir = directories::ProjectDirs::from("dev", "fredol", "open-tv")
@@ -146,14 +145,38 @@ async fn load_cached_blocking(dir: &Path) -> Option<(LogoIndex, i64)> {
     }
 }
 
-async fn get_index_in(
-    state: &Mutex<State>,
+/// Runs `fetch` (bounded by `timeout`) and loads the new cache. None on any failure.
+async fn download_and_load(
     dir: &Path,
-    now: i64,
     fetch: impl Future<Output = Result<()>>,
     timeout: Duration,
+) -> Option<(Arc<LogoIndex>, i64)> {
+    match tokio::time::timeout(timeout, fetch).await {
+        Ok(Ok(())) => {
+            if let Some((i, at)) = load_cached_blocking(dir).await {
+                return Some((Arc::new(i), at));
+            }
+            crate::log::log("logo catalogue: fetched cache unreadable".to_string());
+        }
+        Ok(Err(e)) => crate::log::log(format!("logo catalogue fetch failed: {e:?}")),
+        Err(_) => crate::log::log("logo catalogue fetch timed out".to_string()),
+    }
+    None
+}
+
+/// Fresh cache: returned. Missing cache: blocks on the download (bounded by `timeout`).
+/// Stale cache: returned immediately while a single background task refreshes it.
+async fn get_index_in<F>(
+    state: &Arc<Mutex<State>>,
+    dir: &Path,
+    now: i64,
+    fetch: F,
+    timeout: Duration,
     backoff: i64,
-) -> Option<Arc<LogoIndex>> {
+) -> Option<Arc<LogoIndex>>
+where
+    F: Future<Output = Result<()>> + Send + 'static,
+{
     let mut st = state.lock().await;
     let mut best = st.index.clone();
     // reload from disk only when it is newer than what we hold
@@ -176,40 +199,55 @@ async fn get_index_in(
     {
         return stale;
     }
-    match tokio::time::timeout(timeout, fetch).await {
-        Ok(Ok(())) => {
-            if let Some((i, at)) = load_cached_blocking(dir).await {
-                let i = Arc::new(i);
-                st.index = Some((i.clone(), at));
-                st.last_failure = None;
-                return Some(i);
-            }
-            crate::log::log("logo catalogue: fetched cache unreadable".to_string());
+    if stale.is_some() {
+        if !st.refreshing {
+            st.refreshing = true;
+            let state = state.clone();
+            let dir = dir.to_owned();
+            tokio::spawn(async move {
+                let fetched = download_and_load(&dir, fetch, timeout).await;
+                let mut st = state.lock().await;
+                st.refreshing = false;
+                match fetched {
+                    Some(f) => {
+                        st.index = Some(f);
+                        st.last_failure = None;
+                    }
+                    None => st.last_failure = Some(now),
+                }
+            });
         }
-        Ok(Err(e)) => crate::log::log(format!("logo catalogue fetch failed: {e:?}")),
-        Err(_) => crate::log::log("logo catalogue fetch timed out".to_string()),
+        return stale;
     }
-    st.last_failure = Some(now);
-    stale
+    // Nothing cached: wait for the download (the lock serialises concurrent callers)
+    match download_and_load(dir, fetch, timeout).await {
+        Some((i, at)) => {
+            st.index = Some((i.clone(), at));
+            st.last_failure = None;
+            Some(i)
+        }
+        None => {
+            st.last_failure = Some(now);
+            None
+        }
+    }
 }
 
 async fn get_index_with_timeout(
     dir: &Path,
     now: i64,
-    fetch: impl Future<Output = Result<()>>,
+    fetch: impl Future<Output = Result<()>> + Send + 'static,
     timeout: Duration,
-) -> Option<LogoIndex> {
-    let state = Mutex::new(State::default());
-    let r = get_index_in(&state, dir, now, fetch, timeout, FAILURE_BACKOFF_SECS).await;
-    drop(state);
-    Arc::try_unwrap(r?).ok()
+) -> Option<Arc<LogoIndex>> {
+    let state = Arc::new(Mutex::new(State::default()));
+    get_index_in(&state, dir, now, fetch, timeout, FAILURE_BACKOFF_SECS).await
 }
 
 pub async fn get_index_with(
     dir: &Path,
     now: i64,
-    fetch: impl Future<Output = Result<()>>,
-) -> Option<LogoIndex> {
+    fetch: impl Future<Output = Result<()>> + Send + 'static,
+) -> Option<Arc<LogoIndex>> {
     get_index_with_timeout(dir, now, fetch, FETCH_TIMEOUT).await
 }
 
@@ -226,7 +264,10 @@ pub async fn get_index() -> Option<Arc<LogoIndex>> {
         &STATE,
         &dir,
         now,
-        fetch_into(&dir),
+        {
+            let d = dir.clone();
+            async move { fetch_into(&d).await }
+        },
         FETCH_TIMEOUT,
         FAILURE_BACKOFF_SECS,
     )
@@ -363,7 +404,7 @@ mod tests {
     #[tokio::test]
     async fn failed_fetch_backs_off() {
         let d = tempfile::tempdir().unwrap();
-        let state = Mutex::new(State::default());
+        let state = Arc::new(Mutex::new(State::default()));
         let t = Duration::from_secs(1);
         let r = get_index_in(
             &state,
@@ -406,7 +447,7 @@ mod tests {
     async fn session_index_is_reused_and_survives_missing_disk() {
         let d = tempfile::tempdir().unwrap();
         write_fixture(d.path(), NOW);
-        let state = Mutex::new(State::default());
+        let state = Arc::new(Mutex::new(State::default()));
         let t = Duration::from_secs(1);
         let a = get_index_in(&state, d.path(), NOW, async { panic!("no fetch") }, t, 600)
             .await
@@ -429,5 +470,45 @@ mod tests {
         .await
         .unwrap();
         assert!(Arc::ptr_eq(&a, &c));
+    }
+
+    #[tokio::test]
+    async fn stale_cache_returns_immediately_and_refreshes_in_background() {
+        let d = tempfile::tempdir().unwrap();
+        write_fixture(d.path(), NOW - 30 * 86400);
+        let state = Arc::new(Mutex::new(State::default()));
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let (p, g) = (d.path().to_owned(), gate.clone());
+        let fetch = async move {
+            g.notified().await;
+            write_fixture(&p, NOW);
+            Ok(())
+        };
+        // the fetch cannot finish until the gate opens: the call must not wait for it
+        let first = tokio::time::timeout(
+            Duration::from_millis(500),
+            get_index_in(&state, d.path(), NOW, fetch, Duration::from_secs(5), 600),
+        )
+        .await
+        .expect("stale cache must not block on the fetch")
+        .unwrap();
+        // a second caller while the refresh runs does not start another fetch
+        let second = get_index_in(&state, d.path(), NOW, async { panic!("single fetch") }, Duration::from_secs(5), 600)
+            .await
+            .unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+        gate.notify_one();
+        let mut refreshed = None;
+        for _ in 0..100 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let r = get_index_in(&state, d.path(), NOW, async { panic!("no refetch") }, Duration::from_secs(5), 600)
+                .await
+                .unwrap();
+            if !Arc::ptr_eq(&r, &first) {
+                refreshed = Some(r);
+                break;
+            }
+        }
+        assert!(refreshed.is_some(), "refreshed index never became visible");
     }
 }

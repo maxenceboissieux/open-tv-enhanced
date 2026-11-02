@@ -206,8 +206,6 @@ pub async fn get_m3u8_from_link(source: Source, wipe: bool) -> Result<()> {
             response.status()
         );
     }
-    // Fetched before the import transaction so no write lock is held during a network wait
-    let index = crate::logo_catalog::get_index().await;
     let tmp_path = get_tmp_path();
     let result = async {
         let mut file = std::fs::File::create(&tmp_path)?;
@@ -216,6 +214,9 @@ pub async fn get_m3u8_from_link(source: Source, wipe: bool) -> Result<()> {
         }
         file.flush()?;
         drop(file);
+        // After the body is fully read (the provider connection must not sit idle during the
+        // catalogue wait) and before the import transaction opens (no write lock while waiting)
+        let index = crate::logo_catalog::get_index().await;
         read_m3u8_from_path(source, wipe, &tmp_path, index.as_deref())
     }
     .await;

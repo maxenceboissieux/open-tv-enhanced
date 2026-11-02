@@ -159,7 +159,8 @@ pub async fn get_xtream(mut source: Source, wipe: bool) -> Result<()> {
             &user_agent
         ),
     );
-    // Fetched before the import transaction so no write lock is held during a network wait
+    // All provider bodies are read by now; fetched before the import transaction so no write lock
+    // is held during a network wait
     let index = crate::logo_catalog::get_index().await;
     let index = index.as_deref();
     let mut sql = sql::get_conn()?;

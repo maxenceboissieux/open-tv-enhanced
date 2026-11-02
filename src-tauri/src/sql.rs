@@ -251,6 +251,13 @@ pub(crate) fn migrations() -> Migrations<'static> {
             "#,
         ),
         M::up("ALTER TABLE channels ADD COLUMN logo varchar(500);"),
+        // Matching improved: recompute every live logo once; custom channels never get a clean logo
+        M::up(
+            r#"
+              UPDATE channels SET logo = NULL WHERE media_type = 0;
+              UPDATE channels SET logo = '' WHERE source_id IN (SELECT id FROM sources WHERE source_type = 3);
+            "#,
+        ),
     ])
 }
 
@@ -1254,7 +1261,9 @@ pub fn set_source_enabled(value: bool, source_id: i64) -> Result<()> {
     Ok(())
 }
 
-pub fn add_custom_channel(tx: &Transaction, channel: CustomChannel) -> Result<()> {
+pub fn add_custom_channel(tx: &Transaction, mut channel: CustomChannel) -> Result<()> {
+    // '' = never matched against iptv-org: the user's own image is shown instead
+    channel.data.logo = Some(String::new());
     insert_channel(tx, channel.data)?;
     if let Some(mut headers) = channel.headers {
         if channel_headers_empty(&headers) {
@@ -1310,7 +1319,7 @@ fn edit_custom_channel_tx(channel: CustomChannel, tx: &Transaction) -> Result<()
     tx.execute(
         r#"
         UPDATE channels
-        SET name = ?, image = ?, url = ?, media_type = ?, group_id = ?
+        SET name = ?, image = ?, url = ?, media_type = ?, group_id = ?, logo = ''
         WHERE id = ?
     "#,
         params![
@@ -1863,7 +1872,10 @@ pub fn update_source_last_updated(source_id: i64) -> Result<()> {
 
 pub fn live_channels_without_logo(conn: &rusqlite::Connection) -> Result<Vec<(i64, String)>> {
     let mut stmt =
-        conn.prepare("SELECT id, name FROM channels WHERE media_type = 0 AND logo IS NULL")?;
+        conn.prepare(
+        "SELECT id, name FROM channels WHERE media_type = 0 AND logo IS NULL
+         AND (source_id IS NULL OR source_id NOT IN (SELECT id FROM sources WHERE source_type = 3))",
+    )?;
     let rows = stmt
         .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1901,5 +1913,106 @@ mod tests {
             .query_row("SELECT logo FROM channels WHERE name = 'TF1'", [], |r| r.get(0))
             .unwrap();
         assert_eq!(logo, Some("u/tf1".to_string()));
+    }
+
+    fn mem_db() -> Connection {
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_structure_on(&conn).unwrap();
+        migrations().to_latest(&mut conn).unwrap();
+        conn
+    }
+
+    fn custom_channel(name: &str, source_id: i64) -> CustomChannel {
+        CustomChannel {
+            data: Channel {
+                id: None,
+                name: name.into(),
+                url: Some("http://x/1".into()),
+                group: None,
+                image: Some("http://img".into()),
+                media_type: 0,
+                source_id: Some(source_id),
+                series_id: None,
+                group_id: None,
+                favorite: false,
+                stream_id: None,
+                tv_archive: None,
+                season_id: None,
+                episode_num: None,
+                hidden: None,
+                logo: None,
+            },
+            headers: None,
+        }
+    }
+
+    fn logo_of(conn: &Connection, id: i64) -> Option<String> {
+        conn.query_row("SELECT logo FROM channels WHERE id = ?1", [id], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn custom_channels_get_empty_logo_on_add_and_edit() {
+        let mut conn = mem_db();
+        conn.execute("INSERT INTO sources (id, name, source_type) VALUES (1, 'c', 3)", [])
+            .unwrap();
+        let tx = conn.transaction().unwrap();
+        add_custom_channel(&tx, custom_channel("TF1", 1)).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(logo_of(&conn, 1), Some(String::new()));
+        // a stale logo (e.g. from an earlier version) is reset on edit, renamed or not
+        conn.execute("UPDATE channels SET logo = 'u/old' WHERE id = 1", []).unwrap();
+        let mut edited = custom_channel("Canal+", 1);
+        edited.data.id = Some(1);
+        let tx = conn.transaction().unwrap();
+        edit_custom_channel_tx(edited, &tx).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(logo_of(&conn, 1), Some(String::new()));
+    }
+
+    #[test]
+    fn backfill_query_ignores_custom_sources() {
+        let conn = mem_db();
+        conn.execute("INSERT INTO sources (id, name, source_type) VALUES (1, 'c', 3)", []).unwrap();
+        conn.execute("INSERT INTO sources (id, name, source_type) VALUES (2, 'x', 2)", []).unwrap();
+        for (name, sid) in [("A", 1), ("B", 2)] {
+            conn.execute(
+                "INSERT INTO channels (name, url, media_type, source_id) VALUES (?1, 'http://x', 0, ?2)",
+                rusqlite::params![name, sid],
+            )
+            .unwrap();
+        }
+        let pending = live_channels_without_logo(&conn).unwrap();
+        assert_eq!(pending, vec![(2, "B".to_string())]);
+    }
+
+    #[test]
+    fn last_migration_resets_live_logos_and_blanks_custom() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_structure_on(&conn).unwrap();
+        let m = migrations();
+        m.to_latest(&mut conn).unwrap();
+        // rewind one step so the final migration runs again over the data below
+        let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        conn.execute_batch(&format!("PRAGMA user_version = {}", v - 1)).unwrap();
+        conn.execute("INSERT INTO sources (id, name, source_type) VALUES (1, 'c', 3)", []).unwrap();
+        conn.execute("INSERT INTO sources (id, name, source_type) VALUES (2, 'x', 2)", []).unwrap();
+        for (name, mt, sid, logo) in [
+            ("custom", 0, 1, Some("u/c")),
+            ("live", 0, 2, Some("u/wrong")),
+            ("live-empty", 0, 2, Some("")),
+            ("movie", 1, 2, Some("u/movie")),
+        ] {
+            conn.execute(
+                "INSERT INTO channels (name, url, media_type, source_id, logo) VALUES (?1, 'http://x', ?2, ?3, ?4)",
+                rusqlite::params![name, mt, sid, logo],
+            )
+            .unwrap();
+        }
+        m.to_latest(&mut conn).unwrap();
+        assert_eq!(logo_of(&conn, 1), Some(String::new()));
+        assert_eq!(logo_of(&conn, 2), None);
+        assert_eq!(logo_of(&conn, 3), None);
+        assert_eq!(logo_of(&conn, 4), Some("u/movie".to_string()));
     }
 }
