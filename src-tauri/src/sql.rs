@@ -270,6 +270,13 @@ pub(crate) fn migrations() -> Migrations<'static> {
               CREATE INDEX IF NOT EXISTS index_channels_title ON channels(title);
             "#,
         ),
+        // Grouped grid sorted by title walks this index instead of sorting every version
+        M::up(
+            r#"
+              DROP INDEX IF EXISTS index_channels_title;
+              CREATE INDEX IF NOT EXISTS index_channels_sort ON channels(media_type, COALESCE(title, name));
+            "#,
+        ),
     ])
 }
 
@@ -564,7 +571,11 @@ fn groups_versions(filters: &Filters, media_types: &[u8]) -> bool {
 
 /// One row per title: versions sharing source, type and tmdb id merge, the others stay alone.
 /// Filters apply before grouping; sort and pagination apply to groups. The row shown is the
-/// group's first version in provider order.
+/// group's first visible version in provider order (lowest id).
+///
+/// The page query walks the channels in the target order (rowid, or `index_channels_sort` for
+/// titles) and keeps only representatives, so it stops once the page is full; counts,
+/// favorites and the preferred flag are then computed for the page's groups only.
 fn search_grouped(
     conn: &rusqlite::Connection,
     filters: &Filters,
@@ -573,50 +584,90 @@ fn search_grouped(
     order: &str,
     offset: u16,
 ) -> Result<Vec<Channel>> {
-    let labels = versions::preferred_labels(filters.preferred_version.as_deref().unwrap_or(""));
-    let preferred = match labels.is_empty() {
-        true => "0".to_string(),
-        false => format!("lang IN ({})", generate_placeholders(labels.len())),
-    };
-    // the label placeholders come first in the query text
-    params.splice(0..0, labels.iter().map(|l| Box::new(*l) as Box<dyn rusqlite::ToSql>));
-    let order_by = match filters.sort {
-        sort_type::PROVIDER => "g.first_id".to_string(),
-        _ => format!("COALESCE(c.title, c.name) {order}, g.first_id"),
-    };
-    let sql_query = format!(
-        r#"
-        WITH g AS (
-          SELECT MIN(id) AS first_id,
-                 COUNT(*) AS versions,
-                 MAX(favorite) AS any_favorite,
-                 MAX(CASE WHEN {preferred} THEN 1 ELSE 0 END) AS has_preferred
-          FROM channels
-          WHERE {conditions}
-          GROUP BY source_id, media_type, CASE WHEN tmdb > 0 THEN tmdb ELSE -id END
-        )
-        SELECT c.*, g.versions, g.any_favorite, g.has_preferred
-        FROM g JOIN channels c ON c.id = g.first_id
-        ORDER BY {order_by}
-        LIMIT ?, ?"#
-    );
-    params.push(Box::new(offset));
-    params.push(Box::new(PAGE_SIZE));
-    let channels: Vec<Channel> = conn
-        .prepare(&sql_query)?
-        .query_map(params_from_iter(params), grouped_row_to_channel)?
+    let page_query = grouped_page_sql(filters, &conditions, order);
+    // the conditions appear twice: on the row and on its lower-id versions
+    let page_params = params
+        .iter()
+        .chain(params.iter())
+        .map(|p| p.as_ref())
+        .chain([&offset as &dyn rusqlite::ToSql, &PAGE_SIZE]);
+    let mut channels: Vec<Channel> = conn
+        .prepare(&page_query)?
+        .query_map(params_from_iter(page_params), row_to_channel)?
         .filter_map(Result::ok)
         .collect();
+
+    let preferred = filters.preferred_version.as_deref().unwrap_or("");
+    let tmdbs: Vec<i64> = channels.iter().filter_map(|c| c.tmdb).filter(|t| *t > 0).collect();
+    let mut groups: HashMap<(i64, u8, i64), (u32, bool, bool)> = HashMap::new();
+    if !tmdbs.is_empty() {
+        let labels = versions::preferred_labels(preferred);
+        let has_preferred = match labels.is_empty() {
+            true => "0".to_string(),
+            false => format!("lang IN ({})", generate_placeholders(labels.len())),
+        };
+        let groups_query = format!(
+            r#"
+            SELECT source_id, media_type, tmdb, COUNT(*), MAX(favorite),
+                   MAX(CASE WHEN {has_preferred} THEN 1 ELSE 0 END)
+            FROM channels
+            WHERE {conditions}
+            AND tmdb IN ({})
+            GROUP BY source_id, media_type, tmdb"#,
+            generate_placeholders(tmdbs.len())
+        );
+        // the label placeholders come first in the query text
+        params.splice(0..0, labels.iter().map(|l| Box::new(*l) as Box<dyn rusqlite::ToSql>));
+        params.extend(tmdbs.iter().map(|t| Box::new(*t) as Box<dyn rusqlite::ToSql>));
+        let mut stmt = conn.prepare(&groups_query)?;
+        let rows = stmt.query_map(params_from_iter(params), |row| {
+            Ok((
+                (row.get(0)?, row.get(1)?, row.get(2)?),
+                (row.get(3)?, row.get(4)?, row.get(5)?),
+            ))
+        })?;
+        for row in rows {
+            let (key, value) = row?;
+            groups.insert(key, value);
+        }
+    }
+    for c in channels.iter_mut() {
+        let group = match (c.source_id, c.tmdb) {
+            (Some(source), Some(tmdb)) if tmdb > 0 => groups.get(&(source, c.media_type, tmdb)),
+            _ => None,
+        };
+        let (versions, favorite, has_preferred) = group.copied().unwrap_or((
+            1,
+            c.favorite,
+            versions::satisfies(preferred, c.lang.as_deref().unwrap_or("")),
+        ));
+        c.versions = Some(versions);
+        c.favorite = favorite;
+        c.has_preferred = Some(has_preferred);
+    }
     Ok(channels)
 }
 
-fn grouped_row_to_channel(row: &Row) -> std::result::Result<Channel, rusqlite::Error> {
-    Ok(Channel {
-        favorite: row.get("any_favorite")?,
-        versions: Some(row.get("versions")?),
-        has_preferred: Some(row.get("has_preferred")?),
-        ..row_to_channel(row)?
-    })
+/// Group representatives (lowest-id visible version of each title), in the grid order, paged.
+/// Binds the conditions' parameters twice, then offset and page size.
+fn grouped_page_sql(filters: &Filters, conditions: &str, order: &str) -> String {
+    let order_by = match filters.sort {
+        sort_type::PROVIDER => "c.id".to_string(),
+        _ => format!("COALESCE(c.title, c.name) {order}, c.id {order}"),
+    };
+    format!(
+        r#"
+        SELECT c.* FROM channels c
+        WHERE {conditions}
+        AND (c.tmdb IS NULL OR c.tmdb <= 0 OR NOT EXISTS (
+          SELECT 1 FROM channels
+          WHERE source_id = c.source_id AND media_type = c.media_type AND tmdb = c.tmdb
+          AND id < c.id
+          AND {conditions}
+        ))
+        ORDER BY {order_by}
+        LIMIT ?, ?"#
+    )
 }
 
 /// WHERE clause (without the keyword) and its parameters for the channels `search` lists:
@@ -2236,15 +2287,16 @@ mod tests {
         create_structure_on(&conn).unwrap();
         let m = migrations();
         m.to_latest(&mut conn).unwrap();
-        // rewind to just before the logo reset (the version grouping migration comes after it)
+        // rewind to just before the logo reset (the version grouping and sort index migrations
+        // come after it)
         conn.execute_batch(
-            "DROP INDEX index_channels_tmdb; DROP INDEX index_channels_title;
+            "DROP INDEX index_channels_tmdb; DROP INDEX index_channels_sort;
              ALTER TABLE channels DROP COLUMN tmdb; ALTER TABLE channels DROP COLUMN title;
              ALTER TABLE channels DROP COLUMN lang; ALTER TABLE channels DROP COLUMN uhd;",
         )
         .unwrap();
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        conn.execute_batch(&format!("PRAGMA user_version = {}", v - 2)).unwrap();
+        conn.execute_batch(&format!("PRAGMA user_version = {}", v - 3)).unwrap();
         conn.execute("INSERT INTO sources (id, name, source_type) VALUES (1, 'c', 3)", []).unwrap();
         conn.execute("INSERT INTO sources (id, name, source_type) VALUES (2, 'x', 2)", []).unwrap();
         for (name, mt, sid, logo) in [
@@ -2500,6 +2552,128 @@ mod tests {
         conn.execute("UPDATE channels SET favorite = 1 WHERE name = 'Ted Lasso-fr'", []).unwrap();
         let rows = search_on(&conn, series_filters()).unwrap();
         assert!(find(&rows, "Ted Lasso").favorite);
+    }
+
+    /// Grouped page timings on the provider catalogue (scratch DB under /tmp, deleted after).
+    /// OTV_VOD / OTV_SERIES point at the raw `get_vod_streams` / `get_series` JSON lists.
+    #[test]
+    #[ignore]
+    fn grouped_search_real_size_benchmark() {
+        let (Ok(vod), Ok(series)) = (std::env::var("OTV_VOD"), std::env::var("OTV_SERIES")) else {
+            println!("OTV_VOD / OTV_SERIES not set, skipped");
+            return;
+        };
+        let path = std::env::temp_dir().join(format!("otv-bench-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                for ext in ["", "-wal", "-shm", "-journal"] {
+                    let _ = std::fs::remove_file(format!("{}{ext}", self.0.display()));
+                }
+            }
+        }
+        let _cleanup = Cleanup(path.clone());
+        let mut conn = Connection::open(&path).unwrap();
+        create_structure_on(&conn).unwrap();
+        migrations().to_latest(&mut conn).unwrap();
+        conn.execute("INSERT INTO sources (id, name, source_type) VALUES (1, 's', 0)", []).unwrap();
+        let tx = conn.transaction().unwrap();
+        for (file, media, id_key) in [(&vod, media_type::MOVIE, "stream_id"), (&series, media_type::SERIE, "series_id")] {
+            let list: Vec<serde_json::Value> =
+                serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+            for entry in list {
+                let text = |k: &str| {
+                    entry[k].as_str().map(String::from).or_else(|| entry[k].as_i64().map(|v| v.to_string()))
+                };
+                let category = text("category_id").unwrap_or_default();
+                let group = format!("Cat {category}");
+                let group_id = get_or_insert_group(&tx, &group, &None, &1, media).unwrap();
+                let id = text(id_key).unwrap_or_default();
+                insert_channel(
+                    &tx,
+                    Channel {
+                        name: text("name").unwrap_or_default(),
+                        group: Some(group),
+                        group_id: Some(group_id),
+                        url: Some(match media {
+                            media_type::MOVIE => format!("http://x/movie/{id}.mp4"),
+                            _ => id.clone(),
+                        }),
+                        source_id: Some(1),
+                        media_type: media,
+                        stream_id: (media == media_type::MOVIE).then(|| id.parse().ok()).flatten(),
+                        tmdb: text("tmdb").and_then(|t| t.trim().parse().ok()).filter(|t: &i64| *t > 0),
+                        favorite: false,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            }
+        }
+        analyze(&tx).unwrap();
+        tx.commit().unwrap();
+        // the grid order comes from the walk itself, never from a sort of every version
+        for sort in [sort_type::PROVIDER, sort_type::ALPHABETICAL_ASC, sort_type::ALPHABETICAL_DESC] {
+            let filters = Filters { media_types: Some(vec![media_type::MOVIE]), sort, ..series_filters() };
+            let (conditions, params) = channel_conditions(&conn, &filters, &[media_type::MOVIE]).unwrap();
+            let order = if sort == sort_type::ALPHABETICAL_DESC { "DESC" } else { "ASC" };
+            let sql = format!("EXPLAIN QUERY PLAN {}", grouped_page_sql(&filters, &conditions, order));
+            let all = params.iter().chain(params.iter()).map(|p| p.as_ref()).chain([&0 as &dyn rusqlite::ToSql, &36]);
+            let plan: Vec<String> = conn
+                .prepare(&sql)
+                .unwrap()
+                .query_map(params_from_iter(all), |r| r.get::<_, String>(3))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            println!("plan sort {sort}: {plan:?}");
+            assert!(plan.iter().all(|d| !d.contains("TEMP B-TREE")), "sort {sort}: {plan:?}");
+        }
+        for query in ["dune", "zzzz"] {
+            let start = std::time::Instant::now();
+            let filters = Filters {
+                media_types: Some(vec![media_type::MOVIE]),
+                query: Some(query.into()),
+                ..series_filters()
+            };
+            let rows = search_on(&conn, filters).unwrap();
+            println!("movies A-Z query {query:?}: {} rows, {} ms", rows.len(), start.elapsed().as_millis());
+        }
+        let mut slow = Vec::new();
+        for (label, media) in [("movies", media_type::MOVIE), ("series", media_type::SERIE)] {
+            for (sort_label, sort) in [
+                ("provider", sort_type::PROVIDER),
+                ("A-Z", sort_type::ALPHABETICAL_ASC),
+                ("Z-A", sort_type::ALPHABETICAL_DESC),
+            ] {
+                for page in [1, 50] {
+                    let filters = Filters {
+                        source_ids: vec![1],
+                        media_types: Some(vec![media]),
+                        sort,
+                        page,
+                        preferred_version: Some("VO".into()),
+                        ..series_filters()
+                    };
+                    let mut times: Vec<u128> = (0..3)
+                        .map(|_| {
+                            let start = std::time::Instant::now();
+                            let rows = search_on(&conn, filters.clone()).unwrap();
+                            assert_eq!(rows.len(), PAGE_SIZE as usize);
+                            start.elapsed().as_millis()
+                        })
+                        .collect();
+                    times.sort();
+                    let median = times[1];
+                    println!("{label:<6} {sort_label:<8} page {page:>2}: {median} ms");
+                    if media == media_type::MOVIE && sort != sort_type::ALPHABETICAL_DESC && median > 150 {
+                        slow.push(format!("{label} {sort_label} page {page}: {median} ms"));
+                    }
+                }
+            }
+        }
+        assert!(slow.is_empty(), "over 150 ms: {slow:?}");
     }
 
     #[test]
