@@ -13,7 +13,7 @@ import { useGridNavigation } from "@/hooks/use-grid-navigation";
 import { channelImages } from "@/lib/channel-image";
 import { cleanDisplayName } from "@/lib/display";
 import { cn } from "@/lib/utils";
-import { orderVersions, qualityLabel, techLabel } from "./version-order";
+import { orderVersions, qualityLabel, techLabel, versionFilters } from "./version-order";
 import { useVersionInfo } from "./use-version-info";
 
 interface VersionPickerProps {
@@ -82,7 +82,7 @@ function VersionRow({ version, info, view, onActivate, onDone }: RowProps) {
               {lang === "?" ? "Langue inconnue" : lang}
             </span>
             {quality ? (
-              <span className={cn("font-bold", quality === "2160p" && "text-yellow-400")}>{quality}</span>
+              <span className={cn("font-bold", quality === "4K" && "text-yellow-400")}>{quality}</span>
             ) : loading ? (
               <Skeleton data-testid="info-skeleton" className="h-2.5 w-14" />
             ) : (
@@ -112,10 +112,11 @@ export function VersionPicker({ open, card, filters, onClose }: VersionPickerPro
   const contentRef = useRef<HTMLDivElement>(null);
   useGridNavigation(listRef);
 
-  const queryKey = ["versions", filters, card.tmdb];
+  const scope = versionFilters(filters, card);
+  const queryKey = ["versions", scope, card.tmdb];
   const versions = useQuery({
     queryKey,
-    queryFn: () => api.getVersions({ ...filters, page: 1 }, card.tmdb as number),
+    queryFn: () => api.getVersions(scope, card.tmdb as number),
     enabled: open && card.tmdb != null,
     refetchOnWindowFocus: false,
   });

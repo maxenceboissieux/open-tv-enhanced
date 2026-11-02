@@ -1,4 +1,9 @@
-import type { Channel, VersionInfo } from "@/api/types";
+import type { Channel, Filters, VersionInfo } from "@/api/types";
+
+/** Grid filters narrowed to the versions a grouped card counted (the grid groups per source and type). */
+export function versionFilters(filters: Omit<Filters, "page">, card: Channel): Filters {
+  return { ...filters, source_ids: [card.source_id as number], media_types: [card.media_type], page: 1 };
+}
 
 /** Labels shown unfolded, in this order, after the versions matching the preferred setting. */
 const MAIN_LABELS = ["VF", "VOSTFR", "MULTI-ST", "VO EN"];
@@ -29,7 +34,7 @@ export function orderVersions(versions: Channel[], info: Map<number, VersionInfo
 
 export function qualityLabel(c: Channel, info?: VersionInfo): string | null {
   const h = info?.height ?? 0;
-  if (h >= 2000 || c.uhd) return "2160p";
+  if (h >= 2000 || c.uhd) return "4K";
   if (h >= 1000) return "1080p";
   if (h >= 700) return "720p";
   return info?.height != null ? "SD" : null;

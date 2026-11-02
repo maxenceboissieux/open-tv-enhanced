@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { belongsToView } from "@/features/actions/cache-patch";
 import { VersionPicker } from "@/features/versions/VersionPicker";
+import { versionFilters } from "@/features/versions/version-order";
 import { useSearch } from "@/hooks/use-search";
 import { loadPageCountry, savePageCountry } from "@/lib/countries";
 import { reportError } from "@/lib/errors";
@@ -172,7 +173,7 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
 
   const hideAllVersions = async (card: Channel) => {
     try {
-      const versions = await api.getVersions({ ...filters, page: 1 }, card.tmdb as number);
+      const versions = await api.getVersions(versionFilters(filters, card), card.tmdb as number);
       await api.hideChannels(versions.map((v) => v.id as number));
       await queryClient.invalidateQueries({ queryKey: ["search"] });
       await queryClient.invalidateQueries({ queryKey: ["home"] });

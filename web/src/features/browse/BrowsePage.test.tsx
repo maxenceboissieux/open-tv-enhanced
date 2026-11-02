@@ -206,8 +206,20 @@ describe("BrowsePage", () => {
     expect(calls("search")).toHaveLength(0);
   });
 
-  const grouped: Channel = { ...serie, title: "Ted Lasso", name: "Ted Lasso_fr", tmdb: 97546, versions: 3 };
-  const groupedVersions = [10, 11, 12].map((id) => ({ ...serie, id, name: `Ted Lasso ${id}`, tmdb: 97546, lang: "VF" }));
+  // Two enabled sources share the tmdb: the card (source 2) only counted its own versions
+  const grouped: Channel = { ...serie, source_id: 2, title: "Ted Lasso", name: "Ted Lasso_fr", tmdb: 97546, versions: 3 };
+  const groupedVersions = [10, 11, 12].map((id) => ({ ...serie, source_id: 2, id, name: `Ted Lasso ${id}`, tmdb: 97546, lang: "VF" }));
+  const twoSources = () =>
+    useAppStore.setState({
+      sources: new Map([
+        [1, { id: 1, enabled: true } as never],
+        [2, { id: 2, enabled: true } as never],
+      ]),
+    });
+  const scopedTo = (searchFilters: object) => ({
+    filters: { ...searchFilters, source_ids: [2], media_types: [MediaType.Serie], page: 1 },
+    tmdb: 97546,
+  });
 
   it("opens the picker for a grouped card", async () => {
     vi.mocked(invoke).mockImplementation(async (cmd: string) => {
@@ -216,12 +228,14 @@ describe("BrowsePage", () => {
       if (cmd === "get_version_info") return new Promise(() => {});
       return undefined;
     });
+    twoSources();
     renderAt("/series");
     fireEvent.click(await screen.findByRole("button", { name: "Ted Lasso" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     await waitFor(() => expect(calls("get_versions")).toHaveLength(1));
-    const searchFilters = (calls("search")[0][1] as { filters: object }).filters;
-    expect(calls("get_versions")[0][1]).toEqual({ filters: { ...searchFilters, page: 1 }, tmdb: 97546 });
+    const searchFilters = (calls("search")[0][1] as { filters: { source_ids: number[] } }).filters;
+    expect(searchFilters.source_ids).toEqual([1, 2]);
+    expect(calls("get_versions")[0][1]).toEqual(scopedTo(searchFilters));
     expect(calls("get_episodes")).toHaveLength(0);
   });
 
@@ -233,12 +247,16 @@ describe("BrowsePage", () => {
       if (cmd === "hide_channels") hidden = true;
       return undefined;
     });
+    twoSources();
     renderAt("/series");
     fireEvent.contextMenu(await screen.findByRole("button", { name: "Ted Lasso" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Masquer toutes les versions" }));
     await waitFor(() => expect(calls("hide_channels")).toHaveLength(1));
     expect(calls("hide_channels")[0][1]).toEqual({ ids: [10, 11, 12] });
     expect(calls("get_versions")).toHaveLength(1);
+    const searchFilters = (calls("search")[0][1] as { filters: { source_ids: number[] } }).filters;
+    expect(searchFilters.source_ids).toEqual([1, 2]);
+    expect(calls("get_versions")[0][1]).toEqual(scopedTo(searchFilters));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Ted Lasso" })).not.toBeInTheDocument());
   });
 });

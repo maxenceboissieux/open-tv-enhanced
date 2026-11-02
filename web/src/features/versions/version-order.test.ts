@@ -47,8 +47,8 @@ describe("orderVersions", () => {
 
 describe("qualityLabel", () => {
   it("maps the known height, uhd flag or nothing", () => {
-    expect(qualityLabel(v(1, "VF"), info({ height: 2160 }))).toBe("2160p");
-    expect(qualityLabel(v(1, "VF", { uhd: true }))).toBe("2160p");
+    expect(qualityLabel(v(1, "VF"), info({ height: 2160 }))).toBe("4K");
+    expect(qualityLabel(v(1, "VF", { uhd: true }))).toBe("4K");
     expect(qualityLabel(v(1, "VF"), info({ height: 1080 }))).toBe("1080p");
     expect(qualityLabel(v(1, "VF"), info({ height: 720 }))).toBe("720p");
     expect(qualityLabel(v(1, "VF"), info({ height: 576 }))).toBe("SD");

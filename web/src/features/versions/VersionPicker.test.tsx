@@ -31,8 +31,8 @@ const version = (id: number, lang: string, extra: Partial<Channel> = {}): Channe
 const card: Channel = { ...version(1, "VF"), versions: 3 };
 const filters: Omit<Filters, "page"> = {
   query: null,
-  source_ids: [1],
-  media_types: [MediaType.Movie],
+  source_ids: [1, 2],
+  media_types: [MediaType.Movie, MediaType.Serie],
   view_type: ViewType.All,
   series_id: null,
   group_id: null,
@@ -92,7 +92,22 @@ describe("VersionPicker", () => {
       expect(r).not.toHaveAttribute("aria-current");
       expect(r).not.toHaveFocus();
     }
-    expect(calls("get_versions")[0][1]).toEqual({ filters: { ...filters, page: 1 }, tmdb: 438631 });
+    expect(calls("get_versions")[0][1]).toEqual({
+      filters: { ...filters, source_ids: [1], media_types: [MediaType.Movie], page: 1 },
+      tmdb: 438631,
+    });
+  });
+
+  it("lists only the versions of the card's source and type", async () => {
+    mockInvoke(() => [version(1, "VF", { source_id: 2, media_type: MediaType.Serie, url: "5" })]);
+    renderPicker({ ...version(1, "VF"), source_id: 2, media_type: MediaType.Serie, versions: 2 });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    // The grid filters list several sources and types; the card only counted its own
+    expect(filters.source_ids).not.toEqual([2]);
+    expect(calls("get_versions")[0][1]).toEqual({
+      filters: { ...filters, source_ids: [2], media_types: [MediaType.Serie], page: 1 },
+      tmdb: 438631,
+    });
   });
 
   it("loads technical info progressively and survives failures", async () => {
