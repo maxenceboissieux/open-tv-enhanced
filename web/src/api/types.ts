@@ -1,0 +1,160 @@
+// Mirrors src-tauri/src/types.rs (snake_case field names, Option<T> -> T | null).
+// Fields with `skip_serializing_if` may be absent and are marked optional.
+
+export enum SourceType {
+  M3U = 0,
+  M3ULink = 1,
+  Xtream = 2,
+  Custom = 3,
+}
+
+export enum MediaType {
+  Livestream = 0,
+  Movie = 1,
+  Serie = 2,
+  Group = 3,
+  Season = 4,
+}
+
+export enum ViewType {
+  All = 0,
+  Favorites = 1,
+  Categories = 2,
+  History = 3,
+  Hidden = 4,
+}
+
+export enum SortType {
+  AlphabeticalAsc = 0,
+  AlphabeticalDesc = 1,
+  Provider = 2,
+}
+
+export enum BulkAction {
+  Hide = 0,
+  Unhide = 1,
+  Favorite = 2,
+  Unfavorite = 3,
+}
+
+export const PAGE_SIZE = 36;
+
+export interface Channel {
+  id?: number | null;
+  name: string;
+  url: string | null;
+  group: string | null;
+  image: string | null;
+  media_type: number;
+  source_id?: number | null;
+  series_id?: number | null;
+  group_id?: number | null;
+  favorite: boolean;
+  stream_id?: number | null;
+  tv_archive?: boolean | null;
+  season_id?: number | null;
+  episode_num?: number | null;
+  hidden: boolean | null;
+}
+
+export interface Source {
+  id?: number | null;
+  name: string;
+  url?: string | null;
+  url_origin?: string | null;
+  username?: string | null;
+  password?: string | null;
+  source_type: number;
+  use_tvg_id: boolean | null;
+  enabled: boolean;
+  user_agent: string | null;
+  max_streams: number | null;
+  stream_user_agent: string | null;
+  last_updated?: number | null;
+}
+
+export interface Settings {
+  recording_path: string | null;
+  mpv_params: string | null;
+  use_stream_caching: boolean | null;
+  default_view: number | null;
+  volume: number | null;
+  refresh_on_start: boolean | null;
+  restream_port: number | null;
+  enable_tray_icon: boolean | null;
+  zoom: number | null;
+  default_sort: number | null;
+  enable_hwdec: boolean | null;
+  always_ask_save: boolean | null;
+  enable_gpu: boolean | null;
+}
+
+export interface Filters {
+  query: string | null;
+  source_ids: number[];
+  media_types: number[] | null;
+  view_type: number;
+  page: number;
+  series_id: number | null;
+  group_id: number | null;
+  use_keywords: boolean;
+  sort: number;
+  season: number | null;
+}
+
+export interface ChannelHttpHeaders {
+  id?: number | null;
+  channel_id?: number | null;
+  referrer: string | null;
+  user_agent: string | null;
+  http_origin: string | null;
+  ignore_ssl: boolean | null;
+}
+
+export interface CustomChannel {
+  data: Channel;
+  headers?: ChannelHttpHeaders | null;
+}
+
+export interface Group {
+  id?: number | null;
+  name: string;
+  image: string | null;
+  source_id?: number | null;
+  hidden: boolean | null;
+}
+
+export interface IdName {
+  id: number;
+  name: string;
+}
+
+export interface CustomChannelExtraData {
+  headers: ChannelHttpHeaders | null;
+  group: Group | null;
+}
+
+export interface EPG {
+  epg_id: string;
+  title: string;
+  description: string;
+  start_time: string;
+  start_timestamp: number;
+  end_time: string;
+  timeshift_url: string | null;
+  has_archive: boolean;
+  now_playing: boolean;
+}
+
+export interface EPGNotify {
+  epg_id: string;
+  title: string;
+  start_timestamp: number;
+  channel_name: string;
+}
+
+export interface NetworkInfo {
+  port: number;
+  local_ips: string[];
+  wan_ip: string | null;
+}
