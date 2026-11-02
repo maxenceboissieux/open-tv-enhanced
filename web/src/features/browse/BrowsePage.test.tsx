@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MediaType, type Channel } from "@/api/types";
 import { reportError } from "@/lib/errors";
 import { useAppStore } from "@/store/app-store";
+import { useSectionNavigation } from "@/hooks/use-section-navigation";
 import { BrowsePage } from "./BrowsePage";
 import { MediaGrid, resetEpisodesFetched } from "./MediaGrid";
 
@@ -24,6 +25,7 @@ const serie: Channel = {
 };
 
 function Where() {
+  useSectionNavigation();
   const l = useLocation();
   return <div data-testid="where">{l.pathname}</div>;
 }
@@ -205,5 +207,15 @@ describe("MediaGrid infinite scroll", () => {
     const onLoadMore = vi.fn();
     renderGrid(false, onLoadMore);
     expect(onLoadMore).toHaveBeenCalled();
+  });
+
+  it("moves between the toolbar and the grid with Up/Down", async () => {
+    renderAt("/series");
+    const card = await screen.findByRole("button", { name: "Ma Série" });
+    card.focus();
+    fireEvent.keyDown(card, { key: "ArrowUp" });
+    expect(screen.getByRole("searchbox", { name: "Filtrer" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(card).toHaveFocus();
   });
 });

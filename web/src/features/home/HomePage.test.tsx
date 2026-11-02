@@ -6,7 +6,13 @@ import { reportError } from "@/lib/errors";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MediaType, ViewType, type Channel, type Filters } from "@/api/types";
 import { useAppStore } from "@/store/app-store";
+import { useSectionNavigation } from "@/hooks/use-section-navigation";
 import { HomePage } from "./HomePage";
+
+function NavHome() {
+  useSectionNavigation();
+  return <HomePage />;
+}
 
 vi.mock("@/lib/errors", () => ({ reportError: vi.fn() }));
 
@@ -30,12 +36,12 @@ function mockSearch(fn: (f: Filters) => Channel[]) {
   });
 }
 
-function renderHome() {
+function renderHome(Page: () => JSX.Element = HomePage) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <HomePage />
+        <Page />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -130,5 +136,28 @@ describe("HomePage", () => {
     fireEvent.click(btn);
     await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("favorite_channel", { channelId: 9 }));
     await waitFor(() => expect(searchCalls()).toBeGreaterThan(before));
+  });
+
+  it("navigates with arrow keys from the hero into the rows and between rows", async () => {
+    const mk = (id: number, name: string, media_type: MediaType) => ({ ...live, id, name, media_type });
+    mockSearch((f) =>
+      f.view_type === ViewType.Favorites && f.media_types?.length === 2
+        ? [{ ...mk(7, "Fav Film", MediaType.Movie), image: "http://x/y.png" }]
+        : f.view_type === ViewType.All && f.media_types?.[0] === MediaType.Movie
+          ? [mk(9, "Un Film", MediaType.Movie)]
+          : [],
+    );
+    renderHome(NavHome);
+    const play = await screen.findByRole("button", { name: /Lecture/ });
+    await screen.findByText("Un Film");
+    play.focus();
+    fireEvent.keyDown(play, { key: "ArrowRight" });
+    expect(screen.getByRole("button", { name: /Ma liste/ })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getAllByText("Fav Film").at(-1)!.closest("[data-nav-item]"));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByText("Un Film").closest("[data-nav-item]"));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(screen.getAllByText("Fav Film").at(-1)!.closest("[data-nav-item]"));
   });
 });

@@ -150,7 +150,7 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
     <div className="flex flex-col gap-5 px-6 py-6">
       <Breadcrumbs title={title} parent={parent} showBack={parent !== undefined || kind === "search"} />
       {kind === "myList" && (
-        <div className="flex items-center justify-between gap-3">
+        <div data-nav-section="first" className="flex items-center justify-between gap-3">
           <Tabs value={tab} onValueChange={(v) => setParam("tab", v)}>
             <TabsList>
               {TABS.map((t) => (

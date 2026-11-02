@@ -58,7 +58,7 @@ export function BrowseToolbar(p: BrowseToolbarProps) {
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    <div data-nav-section="first" className="flex flex-wrap items-center gap-3">
       {showSearch && (
         <Input
           type="search"

@@ -4,6 +4,7 @@ import { Outlet } from "react-router";
 import { DialogHost } from "@/features/actions/DialogHost";
 import { WhatsNewDialog } from "@/features/startup/WhatsNewDialog";
 import { useBackKey } from "@/hooks/use-back-key";
+import { useSectionNavigation } from "@/hooks/use-section-navigation";
 import { useShortcuts } from "@/hooks/use-shortcuts";
 import { useStartup } from "@/features/startup/use-startup";
 import { useAppStore } from "@/store/app-store";
@@ -13,6 +14,7 @@ import { TopNav } from "./TopNav";
 export function AppShell() {
   useShortcuts();
   useBackKey();
+  useSectionNavigation();
   const [helpOpen, setHelpOpen] = useState(false);
   useHotkeys("f1", () => setHelpOpen(true), { preventDefault: true, enableOnFormTags: true });
   const { showWhatsNew, closeWhatsNew } = useStartup();

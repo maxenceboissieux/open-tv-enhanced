@@ -99,7 +99,7 @@ export function MediaGrid({
 
   return (
     <>
-      <div ref={gridRef} className="grid gap-4 [&_[data-nav-item]]:w-full" style={gridStyle}>
+      <div ref={gridRef} data-nav-section="" className="grid gap-4 [&_[data-nav-item]]:w-full" style={gridStyle}>
         {isLoading
           ? Array.from({ length: 18 }, (_, i) => (
               <Skeleton key={i} data-testid="grid-skeleton" className={min === 150 ? "aspect-[2/3]" : "h-20"} />
