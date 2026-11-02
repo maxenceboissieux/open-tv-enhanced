@@ -1,4 +1,6 @@
-const PREFIX_RE = /^\s*(?:\|[A-Za-z]{2,4}\||\[[A-Za-z]{2,4}\]|[A-Za-z]{2,4}\s*[:-])\s*/;
+// A dash only counts as a separator when surrounded by whitespace ("Sky-Sport" stays intact).
+const PREFIX_RE =
+  /^\s*(?:\|[A-Za-z]{2,4}\||\[[A-Za-z]{2,4}\]|[A-Za-z]{2,4}\s*:|[A-Za-z]{2,4}\s+-(?=\s))\s*/;
 
 export function cleanDisplayName(name: string): string {
   const cleaned = name.replace(PREFIX_RE, "").replace(/\s+/g, " ").trim();

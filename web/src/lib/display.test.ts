@@ -8,6 +8,14 @@ describe("cleanDisplayName", () => {
     expect(cleanDisplayName("FR - Canal")).toBe("Canal");
     expect(cleanDisplayName("[UK] BBC One")).toBe("BBC One");
   });
+  it("handles flexible colon spacing", () => {
+    expect(cleanDisplayName("FR:BFM TV")).toBe("BFM TV");
+  });
+  it("keeps hyphenated names intact", () => {
+    expect(cleanDisplayName("Sky-Sport")).toBe("Sky-Sport");
+    expect(cleanDisplayName("Abu-Dhabi")).toBe("Abu-Dhabi");
+    expect(cleanDisplayName("Al-Jazeera English")).toBe("Al-Jazeera English");
+  });
   it("never returns an empty string", () => {
     expect(cleanDisplayName("|FR|")).toBe("|FR|");
     expect(cleanDisplayName("  |FR|  ")).toBe("|FR|");
