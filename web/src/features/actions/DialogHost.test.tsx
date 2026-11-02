@@ -18,3 +18,19 @@ it("opens the epg dialog via openDialog and unregisters on unmount", async () =>
   unmount();
   expect(() => openDialog("epg", channel)).not.toThrow();
 });
+
+it("registers download and cancelDownload actions", async () => {
+  const { useDownloadsStore } = await import("@/store/downloads-store");
+  const start = vi.fn().mockResolvedValue(undefined);
+  const abort = vi.fn().mockResolvedValue(undefined);
+  useDownloadsStore.setState({
+    start,
+    abort,
+    downloads: new Map([["d1", { id: "d1", channel, progress: 0, status: "running" as const }]]),
+  });
+  render(<DialogHost />);
+  act(() => openDialog("download", channel));
+  expect(start).toHaveBeenCalledWith(channel);
+  act(() => openDialog("cancelDownload", channel));
+  expect(abort).toHaveBeenCalledWith("d1");
+});

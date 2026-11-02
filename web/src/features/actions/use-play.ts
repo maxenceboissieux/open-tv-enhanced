@@ -3,24 +3,9 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { api } from "@/api/commands";
 import type { Channel } from "@/api/types";
 import { reportError } from "@/lib/errors";
+import { formatTimestamp, sanitizeFileName } from "@/lib/files";
 import { useAppStore } from "@/store/app-store";
 import { usePlaybackStore } from "@/store/playback-store";
-
-export function sanitizeFileName(name: string): string {
-  return (
-    name
-      .replace(/[/\\:*?"<>|]/g, "_")
-      // eslint-disable-next-line no-control-regex
-      .replace(/[\x00-\x1F\x7F]/g, "")
-      .replace(/^\.+/, "")
-      .replace(/\.+$/, "")
-      .trim() || "untitled"
-  );
-}
-
-export function formatTimestamp(date = new Date()): string {
-  return date.toISOString().replace(/T|:/g, "-").split(".")[0];
-}
 
 export function usePlay() {
   const play = useCallback(async (channel: Channel, opts: { record?: boolean } = {}) => {

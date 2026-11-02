@@ -20,16 +20,17 @@ import {
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { reportError } from "@/lib/errors";
+import { sanitizeFileName } from "@/lib/files";
 import { useAppStore } from "@/store/app-store";
+import { useDownloadsStore } from "@/store/downloads-store";
 import { usePlaybackStore } from "@/store/playback-store";
 import { ACTION_LABELS, getAvailableActions, type ActionId } from "./channel-actions";
 import { openDialog } from "./dialogs";
-import { sanitizeFileName, usePlay } from "./use-play";
+import { usePlay } from "./use-play";
 
 interface ChannelActionMenuProps {
   channel: Channel;
   view: ViewType;
-  isDownloading?: boolean;
   /** The card; receives the "…" menu to place in its `menu` slot. */
   children: ReactNode | ((menu: ReactNode) => ReactNode);
 }
@@ -151,9 +152,10 @@ const DropdownItem = ({ onSelect, variant, children }: ItemProps) => (
   </DropdownMenuItem>
 );
 
-export function ChannelActionMenu({ channel, view, isDownloading = false, children }: ChannelActionMenuProps) {
+export function ChannelActionMenu({ channel, view, children }: ChannelActionMenuProps) {
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);
   const playing = usePlaybackStore((s) => channel.id != null && s.playing.has(channel.id));
+  const isDownloading = useDownloadsStore((s) => channel.id != null && s.isDownloading(channel.id));
   const { isCustom, isXtream } = useAppStore(
     useShallow((s) => ({
       isCustom: channel.source_id != null && s.customSourceIds().has(channel.source_id),

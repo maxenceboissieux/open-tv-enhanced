@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { errorMessage, reportError } from "@/lib/errors";
-import { sanitizeFileName } from "@/features/actions/use-play";
+import { sanitizeFileName } from "@/lib/files";
 
 interface Props {
   channel: Channel;

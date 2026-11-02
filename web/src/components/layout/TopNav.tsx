@@ -2,6 +2,7 @@ import { Search, Settings } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
 import { SEARCH_INPUT_ID } from "@/hooks/use-shortcuts";
+import { DownloadManager } from "@/features/downloads/DownloadManager";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -67,8 +68,7 @@ export function TopNav() {
           />
         </div>
       </form>
-      {/* Emplacement DownloadManager (tâche 12) */}
-      <div id="download-manager-slot" />
+      <DownloadManager />
       <Link to="/settings" aria-label="Réglages" className="text-muted-foreground hover:text-foreground">
         <Settings className="size-5" />
       </Link>
