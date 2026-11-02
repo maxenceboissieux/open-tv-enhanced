@@ -181,3 +181,10 @@ it("validates the restream port before saving", async () => {
     }),
   );
 });
+
+it("shows 'Accueil' for a legacy default view without rewriting it", () => {
+  useAppStore.setState({ settings: { ...settings, default_view: 3 } });
+  renderPage();
+  expect(screen.getByRole("combobox", { name: "Vue par défaut" })).toHaveTextContent("Accueil");
+  expect(updateCalls()).toHaveLength(0);
+});

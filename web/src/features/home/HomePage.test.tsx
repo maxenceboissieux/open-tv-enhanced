@@ -36,7 +36,7 @@ function mockSearch(fn: (f: Filters) => Channel[]) {
   });
 }
 
-function renderHome(Page: () => JSX.Element = HomePage) {
+function renderHome(Page: React.ComponentType = HomePage) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>

@@ -40,13 +40,18 @@ export const useDownloadsStore = create<DownloadsState>((set, get) => {
       const { settings, isContainer } = useAppStore.getState();
       let path: string | undefined;
       if (isContainer || settings?.always_ask_save) {
-        const file = await save({
-          canCreateDirectories: true,
-          title: "Choisir où enregistrer",
-          defaultPath: `${sanitizeFileName(channel.name)}.${urlExtension(channel.url ?? "")}`,
-        });
-        if (!file) return;
-        path = file;
+        try {
+          const file = await save({
+            canCreateDirectories: true,
+            title: "Choisir où enregistrer",
+            defaultPath: `${sanitizeFileName(channel.name)}.${urlExtension(channel.url ?? "")}`,
+          });
+          if (!file) return;
+          path = file;
+        } catch (e) {
+          reportError(e);
+          return;
+        }
       }
       set((s) => ({
         downloads: new Map(s.downloads).set(id, { id, channel, progress: 0, status: "running" }),
@@ -60,6 +65,7 @@ export const useDownloadsStore = create<DownloadsState>((set, get) => {
       } catch (e) {
         if (String(e instanceof Error ? e.message : e).includes("download aborted")) {
           patch(id, { status: "aborted" });
+          toast.info("Téléchargement annulé");
         } else {
           patch(id, { status: "error" });
           reportError(e);

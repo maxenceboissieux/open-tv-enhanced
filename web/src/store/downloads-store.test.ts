@@ -9,7 +9,7 @@ import { useAppStore } from "./app-store";
 import { useDownloadsStore } from "./downloads-store";
 
 vi.mock("@/lib/errors", () => ({ reportError: vi.fn() }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn() } }));
 
 const channel: Channel = {
   id: 7, name: "My: Movie", url: "http://h/v/film.mkv?x=1", group: null, image: null,
@@ -55,6 +55,15 @@ describe("downloads store", () => {
     await useDownloadsStore.getState().start(channel);
     expect(only().status).toBe("aborted");
     expect(reportError).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith("Téléchargement annulé");
+  });
+
+  it("reports a failing save dialog instead of rejecting", async () => {
+    useAppStore.setState({ settings: { always_ask_save: true } as never });
+    vi.mocked(save).mockRejectedValue("dialog failed");
+    await expect(useDownloadsStore.getState().start(channel)).resolves.toBeUndefined();
+    expect(reportError).toHaveBeenCalledWith("dialog failed");
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   it("reports other errors", async () => {

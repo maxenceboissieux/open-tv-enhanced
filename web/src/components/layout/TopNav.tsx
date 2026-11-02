@@ -36,14 +36,14 @@ export function TopNav() {
     <header
       data-testid="top-nav"
       className={cn(
-        "fixed inset-x-0 top-0 z-40 flex h-16 items-center gap-6 px-6 transition-colors",
+        "fixed inset-x-0 top-0 z-40 flex h-16 items-center gap-4 px-6 min-[900px]:gap-6 transition-colors",
         scrolled ? "bg-[#0b0b0f]" : "bg-transparent [body[data-nav-solid]_&]:bg-[#0b0b0f]",
       )}
     >
-      <Link to="/" className="font-extrabold tracking-widest">
+      <Link to="/" className="shrink-0 font-extrabold tracking-widest whitespace-nowrap">
         OPEN TV
       </Link>
-      <nav className="flex items-center gap-4 text-sm">
+      <nav className="flex shrink-0 items-center gap-4 text-sm whitespace-nowrap">
         {LINKS.map((l) => (
           <NavLink
             key={l.to}
@@ -56,13 +56,14 @@ export function TopNav() {
         ))}
       </nav>
       <form onSubmit={submit} className="ml-auto flex items-center gap-2" role="search">
-        <div className="relative">
-          <Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" />
+        {/* Below 900 px the field collapses to an icon-sized box and expands (overlaying) on focus. */}
+        <div className="relative size-9 min-[900px]:h-9 min-[900px]:w-56">
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 z-20 size-4 text-muted-foreground" />
           <Input
             id={SEARCH_INPUT_ID}
             aria-label="Rechercher"
             placeholder="Rechercher"
-            className="w-56 pl-8"
+            className="absolute top-0 right-0 z-10 w-9 cursor-pointer pl-8 transition-[width] placeholder:text-transparent focus:w-56 focus:cursor-text focus:bg-[#16161d] focus:placeholder:text-muted-foreground min-[900px]:w-56 min-[900px]:cursor-text min-[900px]:placeholder:text-muted-foreground"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />

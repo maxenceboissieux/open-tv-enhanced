@@ -238,7 +238,7 @@ export function SettingsPage() {
 
       <Section title="Interface">
         <Row label="Vue par défaut">
-          <Select value={String(draft.default_view ?? 0)} onValueChange={(v) => update({ default_view: Number(v) })}>
+          <Select value={String(DEFAULT_VIEW_OPTIONS.some((o) => o.value === draft.default_view) ? draft.default_view : 0)} onValueChange={(v) => update({ default_view: Number(v) })}>
             <SelectTrigger disabled={off} aria-label="Vue par défaut" className="w-64">
               <SelectValue />
             </SelectTrigger>
