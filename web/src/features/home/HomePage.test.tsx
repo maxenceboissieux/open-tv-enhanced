@@ -118,7 +118,7 @@ describe("HomePage", () => {
       if (cmd === "get_epg") return [{ title: "Le Journal", start_timestamp: Math.floor(Date.now() / 1000) - 60, now_playing: true }];
       if (cmd === "search") return (args as { filters: Filters }).filters.view_type === ViewType.Favorites &&
         (args as { filters: Filters }).filters.media_types?.[0] === MediaType.Livestream
-        ? [live]
+        ? [{ ...live, favorite: true }]
         : [];
       return [];
     });
@@ -128,7 +128,7 @@ describe("HomePage", () => {
 
   it("toggles the hero favorite by patching the cached rows", async () => {
     const movie = { ...live, id: 9, name: "Un Film", media_type: MediaType.Movie, image: "http://x/y.png", favorite: false };
-    mockSearch((f) => (f.view_type === ViewType.All && f.media_types?.[0] === MediaType.Movie ? [movie] : f.view_type === ViewType.Favorites && f.media_types?.length === 2 ? [movie] : []));
+    mockSearch((f) => (f.view_type === ViewType.History || (f.view_type === ViewType.All && f.media_types?.[0] === MediaType.Movie) ? [movie] : []));
     renderHome();
     const btn = await screen.findByRole("button", { name: /Ma liste/ });
     const searchCalls = () => vi.mocked(invoke).mock.calls.filter((c) => c[0] === "search").length;
@@ -139,11 +139,21 @@ describe("HomePage", () => {
     expect(searchCalls()).toBe(before);
   });
 
+  it("filters out row cards that do not belong to their view", async () => {
+    mockSearch((f) =>
+      f.view_type === ViewType.Favorites && f.media_types?.length === 2
+        ? [{ ...live, id: 7, name: "Fav Film", media_type: MediaType.Movie, image: "http://x/y.png", favorite: false }]
+        : [],
+    );
+    renderHome();
+    await screen.findByText("Rien à afficher pour l'instant");
+  });
+
   it("navigates with arrow keys from the hero into the rows and between rows", async () => {
     const mk = (id: number, name: string, media_type: MediaType) => ({ ...live, id, name, media_type });
     mockSearch((f) =>
       f.view_type === ViewType.Favorites && f.media_types?.length === 2
-        ? [{ ...mk(7, "Fav Film", MediaType.Movie), image: "http://x/y.png" }]
+        ? [{ ...mk(7, "Fav Film", MediaType.Movie), image: "http://x/y.png", favorite: true }]
         : f.view_type === ViewType.All && f.media_types?.[0] === MediaType.Movie
           ? [mk(9, "Un Film", MediaType.Movie)]
           : [],

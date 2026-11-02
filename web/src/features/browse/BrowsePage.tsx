@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { belongsToView } from "@/features/actions/cache-patch";
 import { useSearch } from "@/hooks/use-search";
 import { reportError } from "@/lib/errors";
 import { useAppStore } from "@/store/app-store";
@@ -105,7 +106,10 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
   useEffect(() => {
     if (error) reportError(error, "Impossible de charger la liste");
   }, [error, errorUpdatedAt]);
-  const items = useMemo(() => search.data?.pages.flat() ?? [], [search.data]);
+  const items = useMemo(
+    () => (search.data?.pages.flat() ?? []).filter((c) => belongsToView(c, filters.view_type as ViewType)),
+    [search.data, filters.view_type],
+  );
   const { hasNextPage, isFetchingNextPage, fetchNextPage, refetch } = search;
   const loadMore = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage();

@@ -7,6 +7,7 @@ import { MediaType, type Channel } from "@/api/types";
 import { reportError } from "@/lib/errors";
 import { useAppStore } from "@/store/app-store";
 import { useSectionNavigation } from "@/hooks/use-section-navigation";
+import { patchCachedChannel } from "@/features/actions/cache-patch";
 import { BrowsePage } from "./BrowsePage";
 import { MediaGrid, resetEpisodesFetched } from "./MediaGrid";
 
@@ -254,5 +255,61 @@ describe("MediaGrid keys", () => {
       </QueryClientProvider>,
     );
     expect(screen.getAllByRole("button", { name: "Ma Série" })).toHaveLength(2);
+  });
+});
+
+describe("cards leaving a view", () => {
+  const original = globalThis.IntersectionObserver;
+  afterEach(() => {
+    globalThis.IntersectionObserver = original;
+  });
+  const fav = (i: number): Channel => ({ ...serie, id: i, name: `Fav ${i}`, media_type: MediaType.Movie, favorite: true });
+  const page1 = Array.from({ length: 36 }, (_, i) => fav(i + 1));
+
+  function renderList() {
+    globalThis.IntersectionObserver = class {
+      constructor(private cb: (e: { isIntersecting: boolean }[]) => void) {}
+      observe() {
+        this.cb([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    } as never;
+    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd !== "search") return undefined;
+      return (args as { filters: { page: number } }).filters.page === 1 ? page1 : [fav(100)];
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/my-list"]}>
+          <Routes>
+            <Route path="/my-list" element={<BrowsePage kind="myList" />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return client;
+  }
+  const cachedPages = (client: QueryClient) =>
+    client.getQueryCache().findAll({ queryKey: ["search"] })[0]?.state.data as { pages: Channel[][] };
+
+  it("unfavoriting in the favorites view hides the card but keeps the cached page intact", async () => {
+    const client = renderList();
+    await screen.findByRole("button", { name: "Fav 5" });
+    await screen.findByRole("button", { name: "Fav 100" });
+    act(() => patchCachedChannel(client, fav(5), "unfavorite"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Fav 5" })).toBeNull());
+    expect(cachedPages(client).pages[0]).toHaveLength(36);
+  });
+
+  it("keeps fetching and shows no empty state when every loaded card left the view but a next page exists", async () => {
+    const client = renderList();
+    await screen.findByRole("button", { name: "Fav 5" });
+    await screen.findByRole("button", { name: "Fav 100" });
+    act(() => page1.forEach((c) => patchCachedChannel(client, c, "unfavorite")));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Fav 5" })).toBeNull());
+    expect(screen.queryByText("Aucun favori pour l'instant")).toBeNull();
+    expect(cachedPages(client).pages[0]).toHaveLength(36);
+    expect(screen.getByRole("button", { name: "Fav 100" })).toBeInTheDocument();
   });
 });

@@ -13,7 +13,7 @@ import { PosterCard } from "@/components/media/PosterCard";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChannelActionMenu } from "@/features/actions/ChannelActionMenu";
-import { patchCachedChannel } from "@/features/actions/cache-patch";
+import { belongsToView, patchCachedChannel } from "@/features/actions/cache-patch";
 import { useActivateChannel } from "@/features/browse/use-activate-channel";
 import { useNowPlaying } from "@/hooks/use-now-playing";
 import { reportError } from "@/lib/errors";
@@ -66,7 +66,10 @@ export function HomePage() {
       };
     }),
   });
-  const rows = Object.fromEntries(NAMES.map((n, i) => [n, results[i].data ?? EMPTY])) as Record<QueryName, Channel[]>;
+  // Cached rows keep removed cards (patched in place); drop the ones that left their view.
+  const rows = Object.fromEntries(
+    NAMES.map((n, i) => [n, (results[i].data ?? EMPTY).filter((c) => belongsToView(c, QUERIES[n].view_type))]),
+  ) as Record<QueryName, Channel[]>;
 
   const anyError = results.some((r) => r.isError);
   useEffect(() => {

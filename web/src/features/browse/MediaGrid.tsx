@@ -98,7 +98,8 @@ export function MediaGrid({
     );
   }
 
-  if (!isLoading && items.length === 0) {
+  // With cards filtered out of a view, more pages may still hold items: keep the sentinel mounted and fetching.
+  if (!isLoading && items.length === 0 && !hasNextPage) {
     return (
       <div className="flex flex-col items-center gap-3 py-24 text-zinc-500">
         <Inbox className="size-12" />

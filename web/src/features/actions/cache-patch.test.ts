@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { MediaType, ViewType, type Channel } from "@/api/types";
-import { patchCachedChannel } from "./cache-patch";
+import { belongsToView, patchCachedChannel } from "./cache-patch";
 
 const ch = (id: number, extra: Partial<Channel> = {}): Channel => ({
   id, name: `c${id}`, url: "u", group: null, image: null, media_type: MediaType.Movie, source_id: 1, favorite: false, hidden: false, ...extra,
@@ -13,29 +13,54 @@ const seed = (client: QueryClient, view: ViewType, pages: Channel[][]) => {
 const pagesOf = (client: QueryClient, key: unknown[]) =>
   (client.getQueryData(key) as { pages: Channel[][] }).pages;
 
-it("patches the favorite flag across pages and removes it from the favorites view on unfavorite", () => {
+it("patches fields in place without shrinking any cached list", () => {
   const client = new QueryClient();
   const all = seed(client, ViewType.All, [[ch(1), ch(2, { favorite: true })], [ch(3)]]);
   const favs = seed(client, ViewType.Favorites, [[ch(2, { favorite: true })]]);
-  client.setQueryData(["home", "favs", { view_type: ViewType.Favorites }], [ch(2, { favorite: true })]);
+  const homeKey = ["home", "favs", { view_type: ViewType.Favorites }];
+  client.setQueryData(homeKey, [ch(2, { favorite: true })]);
   patchCachedChannel(client, ch(2, { favorite: true }), "unfavorite");
   expect(pagesOf(client, all)[0][1].favorite).toBe(false);
-  expect(pagesOf(client, favs)[0]).toEqual([]);
-  expect(client.getQueryData(["home", "favs", { view_type: ViewType.Favorites }])).toEqual([]);
+  expect(pagesOf(client, favs)[0]).toEqual([expect.objectContaining({ id: 2, favorite: false })]);
+  expect(client.getQueryData(homeKey)).toEqual([expect.objectContaining({ id: 2, favorite: false })]);
 });
 
-it("hide removes from non-hidden views, history removal only from history, and does not match other media types", () => {
+it("hide / unhide / removeFromHistory only update the matching card (same media type) and keep page sizes", () => {
   const client = new QueryClient();
   const all = seed(client, ViewType.All, [[ch(1), ch(1, { media_type: MediaType.Serie })]]);
   const hist = seed(client, ViewType.History, [[ch(1)]]);
   patchCachedChannel(client, ch(1), "hide");
-  expect(pagesOf(client, all)[0].map((c) => c.media_type)).toEqual([MediaType.Serie]);
-  expect(pagesOf(client, hist)[0]).toEqual([]);
-  const all2 = seed(client, ViewType.All, [[ch(1)]]);
-  const hist2 = seed(client, ViewType.History, [[ch(1)]]);
+  expect(pagesOf(client, all)[0].map((c) => c.hidden)).toEqual([true, false]);
+  expect(pagesOf(client, hist)[0]).toEqual([expect.objectContaining({ hidden: true })]);
+  patchCachedChannel(client, ch(1), "unhide");
+  expect(pagesOf(client, all)[0][0].hidden).toBe(false);
   patchCachedChannel(client, ch(1), "removeFromHistory");
-  expect(pagesOf(client, all2)[0]).toHaveLength(1);
-  expect(pagesOf(client, hist2)[0]).toEqual([]);
+  expect(pagesOf(client, hist)[0]).toEqual([expect.objectContaining({ _removedFromHistory: true })]);
+  expect(pagesOf(client, all)[0]).toHaveLength(2);
+});
+
+it("a full page stays full when a card is hidden", () => {
+  const client = new QueryClient();
+  const page = Array.from({ length: 36 }, (_, i) => ch(i + 1));
+  const all = seed(client, ViewType.All, [page]);
+  patchCachedChannel(client, ch(36), "hide");
+  expect(pagesOf(client, all)[0]).toHaveLength(36);
+});
+
+describe("belongsToView", () => {
+  it.each([
+    [ViewType.Favorites, { favorite: false }, false],
+    [ViewType.Favorites, { favorite: true }, true],
+    [ViewType.Hidden, { hidden: false }, false],
+    [ViewType.Hidden, { hidden: true }, true],
+    [ViewType.All, { hidden: true }, false],
+    [ViewType.History, { hidden: true }, false],
+    [ViewType.History, { _removedFromHistory: true as const }, false],
+    [ViewType.All, { _removedFromHistory: true as const }, true],
+    [undefined, {}, true],
+  ])("view %s with %j -> %s", (view, extra, expected) => {
+    expect(belongsToView(ch(1, extra), view)).toBe(expected);
+  });
 });
 
 it("marks views that may gain the item stale without refetching", () => {
