@@ -1,11 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { MemoryRouter } from "react-router";
+import { reportError } from "@/lib/errors";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MediaType, ViewType, type Channel, type Filters } from "@/api/types";
 import { useAppStore } from "@/store/app-store";
 import { HomePage } from "./HomePage";
+
+vi.mock("@/lib/errors", () => ({ reportError: vi.fn() }));
 
 const live: Channel = {
   id: 5,
@@ -40,6 +43,7 @@ function renderHome() {
 
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
+  vi.mocked(reportError).mockReset();
   useAppStore.setState({ settings: null, sources: new Map([[1, { id: 1, enabled: true, source_type: 2 } as never]]) });
 });
 
@@ -64,5 +68,67 @@ describe("HomePage", () => {
     expect(await screen.findByText("En direct maintenant")).toBeInTheDocument();
     expect(screen.getByText("Chaine Live")).toBeInTheDocument();
     expect(screen.queryByText("Reprendre")).not.toBeInTheDocument();
+  });
+
+  it("shows an empty state when every row is empty", async () => {
+    mockSearch(() => []);
+    renderHome();
+    expect(await screen.findByText("Rien à afficher pour l'instant")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Parcourir la TV en direct" })).toHaveAttribute("href", "/live");
+    expect(screen.getByRole("link", { name: "Films" })).toHaveAttribute("href", "/movies");
+  });
+
+  it("shows skeletons while loading", () => {
+    vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
+    renderHome();
+    expect(screen.getAllByTestId("home-skeleton").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Rien à afficher pour l'instant")).not.toBeInTheDocument();
+  });
+
+  it("reports a failed home query once and hides its row", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd !== "search") return [];
+      const f = (args as { filters: Filters }).filters;
+      if (f.media_types?.[0] === MediaType.Serie) throw "boom";
+      return f.media_types?.[0] === MediaType.Movie ? [{ ...live, id: 9, name: "Un Film", media_type: MediaType.Movie }] : [];
+    });
+    renderHome();
+    await screen.findAllByText("Un Film");
+    await waitFor(() => expect(reportError).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Séries")).not.toBeInTheDocument();
+  });
+
+  it("flags the nav as solid without a hero and clears it on unmount", async () => {
+    mockSearch(() => []);
+    const { unmount } = renderHome();
+    await screen.findByText("Rien à afficher pour l'instant");
+    expect(document.body.hasAttribute("data-nav-solid")).toBe(true);
+    unmount();
+    expect(document.body.hasAttribute("data-nav-solid")).toBe(false);
+  });
+
+  it("renders the current programme title in the live row", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "get_epg") return [{ title: "Le Journal", start_timestamp: Math.floor(Date.now() / 1000) - 60, now_playing: true }];
+      if (cmd === "search") return (args as { filters: Filters }).filters.view_type === ViewType.Favorites &&
+        (args as { filters: Filters }).filters.media_types?.[0] === MediaType.Livestream
+        ? [live]
+        : [];
+      return [];
+    });
+    renderHome();
+    expect(await screen.findByText("Le Journal")).toBeInTheDocument();
+  });
+
+  it("toggles the hero favorite then refreshes home queries", async () => {
+    const movie = { ...live, id: 9, name: "Un Film", media_type: MediaType.Movie, image: "http://x/y.png", favorite: false };
+    mockSearch((f) => (f.view_type === ViewType.All && f.media_types?.[0] === MediaType.Movie ? [movie] : f.view_type === ViewType.Favorites && f.media_types?.length === 2 ? [movie] : []));
+    renderHome();
+    const btn = await screen.findByRole("button", { name: /Ma liste/ });
+    const searchCalls = () => vi.mocked(invoke).mock.calls.filter((c) => c[0] === "search").length;
+    const before = searchCalls();
+    fireEvent.click(btn);
+    await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("favorite_channel", { channelId: 9 }));
+    await waitFor(() => expect(searchCalls()).toBeGreaterThan(before));
   });
 });

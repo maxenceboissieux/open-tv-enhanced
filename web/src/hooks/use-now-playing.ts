@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { api } from "@/api/commands";
 import { MediaType, type Channel } from "@/api/types";
@@ -34,15 +34,11 @@ export function useNowPlaying(channels: Channel[], xtreamSourceIds: Set<number>)
     })),
   });
 
-  // useQueries returns a new array each render; key the memo on the data itself.
-  const data = results.map((r) => r.data);
-  return useMemo(() => {
-    const map = new Map<number, ReturnType<typeof currentProgramme>>();
-    eligible.forEach((c, i) => {
-      const epgs = data[i];
-      if (epgs) map.set(c.id as number, currentProgramme(epgs, now));
-    });
-    return map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [now, ...data, eligible.map((c) => c.id).join(",")]);
+  // At most 12 entries: cheaper to rebuild each render than to memoize on a variable-length dependency list.
+  const map = new Map<number, ReturnType<typeof currentProgramme>>();
+  eligible.forEach((c, i) => {
+    const epgs = results[i]?.data;
+    if (epgs) map.set(c.id as number, currentProgramme(epgs, now));
+  });
+  return map;
 }

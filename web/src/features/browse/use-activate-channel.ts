@@ -59,6 +59,10 @@ export function useActivateChannel(route?: BrowseRoute) {
         return;
       }
       case MediaType.Season:
+        if (route?.sourceId == null || route.seriesId == null) {
+          reportError("Saison sans série parente", "Impossible d'ouvrir la saison");
+          return;
+        }
         navigate(`/browse/season/${route?.sourceId}/${route?.seriesId}/${channel.id}${q(channel.name)}`);
         return;
       default:

@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import { Link } from "react-router";
+import { Inbox } from "lucide-react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useShallow } from "zustand/react/shallow";
 import { api } from "@/api/commands";
@@ -8,6 +10,8 @@ import { LandscapeCard } from "@/components/media/LandscapeCard";
 import { LiveTile } from "@/components/media/LiveTile";
 import { MediaRow } from "@/components/media/MediaRow";
 import { PosterCard } from "@/components/media/PosterCard";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ChannelActionMenu } from "@/features/actions/ChannelActionMenu";
 import { useActivateChannel } from "@/features/browse/use-activate-channel";
 import { useNowPlaying } from "@/hooks/use-now-playing";
@@ -62,6 +66,13 @@ export function HomePage() {
   });
   const rows = Object.fromEntries(NAMES.map((n, i) => [n, results[i].data ?? EMPTY])) as Record<QueryName, Channel[]>;
 
+  const anyError = results.some((r) => r.isError);
+  useEffect(() => {
+    if (anyError) reportError("Impossible de charger une partie de l'accueil");
+  }, [anyError]);
+  const allEmpty = NAMES.every((n) => rows[n].length === 0);
+  const pending = results.some((r) => r.isPending);
+
   const featured = pickFeatured({ favorites: [...rows.favoritesLive, ...rows.favoritesVod], history: rows.history });
   const resume = rows.history.filter((c) => c.media_type !== MediaType.Livestream);
   const liveRow = rows.favoritesLive.length > 0 ? rows.favoritesLive : rows.history.filter((c) => c.media_type === MediaType.Livestream);
@@ -94,6 +105,36 @@ export function HomePage() {
         </div>
       ) : (
         <div aria-hidden data-testid="home-spacer" className="h-4" />
+      )}
+
+      {allEmpty && pending && (
+        <div className="space-y-6 px-6 pt-4" aria-busy>
+          {[0, 1].map((i) => (
+            <div key={i} data-testid="home-skeleton">
+              <Skeleton className="mb-2 h-5 w-40" />
+              <div className="flex gap-3">
+                {Array.from({ length: 6 }, (_, j) => (
+                  <Skeleton key={j} className="aspect-video w-[260px] shrink-0" />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {allEmpty && !pending && (
+        <div className="flex flex-col items-center gap-3 py-24 text-zinc-500">
+          <Inbox className="size-12" />
+          <p>Rien à afficher pour l'instant</p>
+          <div className="flex gap-2">
+            <Button asChild variant="outline">
+              <Link to="/live">Parcourir la TV en direct</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link to="/movies">Films</Link>
+            </Button>
+          </div>
+        </div>
       )}
 
       {resume.length > 0 && (
