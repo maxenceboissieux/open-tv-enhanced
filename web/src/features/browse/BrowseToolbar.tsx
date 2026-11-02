@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { MediaType, SortType, type Filters } from "@/api/types";
+import { MediaType, SortType, type CountryCount, type Filters } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { countryLabel } from "@/lib/countries";
 import { ToggleGroup } from "./ToggleGroup";
 import { BulkActions } from "./BulkActions";
 import type { BrowseKind } from "./filters";
@@ -36,7 +37,13 @@ interface BrowseToolbarProps {
   onViewChange: (v: "all" | "categories") => void;
   types: MediaType[];
   onTypesChange: (t: MediaType[]) => void;
+  /** Countries of the page; undefined hides the picker */
+  countries?: CountryCount[];
+  country?: string | null;
+  onCountryChange?: (c: string | null) => void;
 }
+
+const ALL_COUNTRIES = "all";
 
 export function BrowseToolbar(p: BrowseToolbarProps) {
   const [text, setText] = useState(p.query);
@@ -85,6 +92,29 @@ export function BrowseToolbar(p: BrowseToolbarProps) {
           ))}
         </SelectContent>
       </Select>
+      {p.countries && (
+        <Select
+          value={p.country ?? ALL_COUNTRIES}
+          onValueChange={(v) => p.onCountryChange?.(v === ALL_COUNTRIES ? null : v)}
+        >
+          <SelectTrigger aria-label="Pays" className="w-44">
+            <SelectValue>{p.country ? countryLabel(p.country) : "Tous les pays"}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_COUNTRIES}>Tous les pays</SelectItem>
+            {/* A remembered country missing from the list (source removed) stays selectable */}
+            {p.country && !p.countries.some((c) => c.code === p.country) && (
+              <SelectItem value={p.country}>{countryLabel(p.country)}</SelectItem>
+            )}
+            {p.countries.map((c) => (
+              <SelectItem key={c.code} value={c.code}>
+                {countryLabel(c.code)}
+                <span className="ml-auto pl-3 text-xs text-zinc-500">{c.count}</span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
       {showView && (
         <ToggleGroup
           label="Affichage"

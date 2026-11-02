@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   BulkAction,
   Channel,
+  CountryCount,
   CustomChannel,
   CustomChannelExtraData,
   EPG,
@@ -18,6 +19,8 @@ export const api = {
   search: (filters: Filters) => invoke<Channel[]>("search", { filters }),
   bulkUpdate: (filters: Filters, action: BulkAction) =>
     invoke<void>("bulk_update", { filters, action }),
+  getCountries: (sourceIds: number[], mediaTypes: number[]) =>
+    invoke<CountryCount[]>("get_countries", { sourceIds, mediaTypes }),
 
   getSettings: () => invoke<Settings>("get_settings", {}),
   updateSettings: (settings: Settings) => invoke<void>("update_settings", { settings }),

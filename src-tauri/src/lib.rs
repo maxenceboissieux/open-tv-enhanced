@@ -20,6 +20,7 @@ use {
 };
 
 pub mod bulk_action_type;
+pub mod country;
 pub mod epg;
 pub mod log;
 pub mod logo_catalog;
@@ -60,6 +61,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             backfill_logos,
+            get_countries,
             get_m3u8,
             get_m3u8_from_link,
             play,
@@ -271,6 +273,15 @@ fn get_settings() -> Result<Settings, String> {
 #[tauri::command(async)]
 fn update_settings(settings: Settings) -> Result<(), String> {
     settings::update_settings(settings).map_err(map_err_frontend)
+}
+
+#[tauri::command(async)]
+fn get_countries(
+    source_ids: Vec<i64>,
+    media_types: Vec<u8>,
+) -> Result<Vec<country::CountryCount>, String> {
+    let conn = sql::get_conn().map_err(map_err_frontend)?;
+    country::list_countries(&conn, &source_ids, &media_types).map_err(map_err_frontend)
 }
 
 #[tauri::command(async)]

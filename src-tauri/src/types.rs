@@ -109,6 +109,9 @@ pub struct Filters {
     pub use_keywords: bool,
     pub sort: u8,
     pub season: Option<i64>,
+    /// Category prefix code (see `country`), live/movies/series pages only
+    #[serde(default)]
+    pub country: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug, Deserialize, Serialize, Default)]

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { belongsToView } from "@/features/actions/cache-patch";
 import { useSearch } from "@/hooks/use-search";
+import { loadPageCountry, savePageCountry } from "@/lib/countries";
 import { reportError } from "@/lib/errors";
 import { useAppStore } from "@/store/app-store";
 import { Breadcrumbs } from "./Breadcrumbs";
@@ -65,6 +66,13 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
     if (!sortTouched.current) setSortState((defaultSort ?? 0) as SortType);
   }, [defaultSort]);
   const [useKeywords, setUseKeywords] = useState(false);
+  // Each of live/movies/series keeps its own country (BrowseView remounts per pathname)
+  const countryPage = kind === "live" || kind === "movies" || kind === "series" ? kind : null;
+  const [country, setCountryState] = useState(() => (countryPage ? loadPageCountry(countryPage) : null));
+  const setCountry = (c: string | null) => {
+    setCountryState(c);
+    if (countryPage) savePageCountry(countryPage, c);
+  };
   const [localQuery, setLocalQuery] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -86,9 +94,9 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
   };
 
   const filters = useMemo(
-    () => buildFilters(route, { enabledSourceIds, sort, useKeywords }),
+    () => buildFilters(route, { enabledSourceIds, sort, useKeywords, country }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kind, tab, view, sp.get("types"), sp.get("q"), params.groupId, params.sourceId, params.seriesId, params.seasonId, localQuery, enabledSourceIds, sort, useKeywords],
+    [kind, tab, view, sp.get("types"), sp.get("q"), params.groupId, params.sourceId, params.seriesId, params.seasonId, localQuery, enabledSourceIds, sort, useKeywords, country],
   );
 
   const required: (keyof BrowseRoute)[] =
@@ -102,6 +110,12 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
   const invalidParams = required.some((k) => !Number.isFinite(route[k] as number));
 
   const search = useSearch(filters, !invalidParams && enabledSourceIds.length > 0);
+  const countries = useQuery({
+    queryKey: ["countries", enabledSourceIds, filters.media_types],
+    queryFn: () => api.getCountries(enabledSourceIds, filters.media_types ?? []),
+    enabled: countryPage != null && enabledSourceIds.length > 0,
+    refetchOnWindowFocus: false,
+  });
   const { error, errorUpdatedAt, isError, isFetchNextPageError } = search;
   useEffect(() => {
     if (error) reportError(error, "Impossible de charger la liste");
@@ -186,6 +200,9 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
         onViewChange={(v) => setParam("view", v === "all" ? null : v)}
         types={types}
         onTypesChange={(t) => setParam("types", t.join(","))}
+        countries={countryPage ? (countries.data ?? []) : undefined}
+        country={country}
+        onCountryChange={setCountry}
       />
       {invalidParams ? (
         <p className="py-24 text-center text-zinc-500">Introuvable</p>

@@ -28,6 +28,8 @@ export interface FilterContext {
   enabledSourceIds: number[];
   sort: SortType;
   useKeywords: boolean;
+  /** Country picked on the live/movies/series page */
+  country?: string | null;
 }
 
 export const ALL_TYPES: MediaType[] = [MediaType.Livestream, MediaType.Movie, MediaType.Serie];
@@ -49,6 +51,7 @@ export function buildFilters(route: BrowseRoute, ctx: FilterContext): Omit<Filte
     use_keywords: ctx.useKeywords,
     sort: ctx.sort,
     season: null,
+    country: null,
   };
   switch (route.kind) {
     case "live":
@@ -59,6 +62,7 @@ export function buildFilters(route: BrowseRoute, ctx: FilterContext): Omit<Filte
         ...base,
         media_types: [type],
         view_type: route.view === "categories" ? ViewType.Categories : ViewType.All,
+        country: ctx.country ?? null,
       };
     }
     case "myList":

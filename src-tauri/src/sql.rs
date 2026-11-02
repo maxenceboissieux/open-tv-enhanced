@@ -1,6 +1,7 @@
 use std::vec;
 use std::{collections::HashMap, sync::LazyLock};
 
+use crate::country;
 use crate::log::log;
 use crate::sort_type;
 use crate::types::{
@@ -525,6 +526,14 @@ pub fn search(filters: Filters) -> Result<Vec<Channel>> {
     } else if filters.group_id.is_some() {
         sql_query += &format!("\nAND group_id = ?");
         baked_params += 1;
+    } else {
+        sql_query += &country::sql_filter(
+            &sql,
+            &filters.source_ids,
+            &media_types,
+            filters.country.as_deref(),
+            "group_id",
+        )?;
     }
     if filters.season.is_some() {
         sql_query += &format!("\nAND season_id = ?");
@@ -704,6 +713,13 @@ fn apply_bulk_categories(
     );
 
     sql_query += "\nAND hidden = 0";
+    sql_query += &country::sql_filter(
+        &sql,
+        &filters.source_ids,
+        media_types,
+        filters.country.as_deref(),
+        "id",
+    )?;
 
     let mut params: Vec<&dyn rusqlite::ToSql> =
         Vec::with_capacity(keywords.len() + filters.source_ids.len() + media_types.len());
@@ -813,6 +829,14 @@ fn apply_bulk_channels(
         sql_query += "\nAND series_id = ?";
     } else if filters.group_id.is_some() {
         sql_query += "\nAND group_id = ?";
+    } else {
+        sql_query += &country::sql_filter(
+            &sql,
+            &filters.source_ids,
+            &media_types,
+            filters.country.as_deref(),
+            "group_id",
+        )?;
     }
     if filters.season.is_some() {
         sql_query += "\nAND season_id = ?";
@@ -912,7 +936,7 @@ fn search_hidden(filters: Filters) -> Result<Vec<Channel>> {
     Ok(channels)
 }
 
-fn to_to_sql<T: rusqlite::ToSql>(values: &[T]) -> Vec<&dyn rusqlite::ToSql> {
+pub(crate) fn to_to_sql<T: rusqlite::ToSql>(values: &[T]) -> Vec<&dyn rusqlite::ToSql> {
     values.iter().map(|x| x as &dyn rusqlite::ToSql).collect()
 }
 
@@ -923,7 +947,7 @@ fn get_keywords_sql(size: usize) -> String {
         .join(" AND ")
 }
 
-fn generate_placeholders(size: usize) -> String {
+pub(crate) fn generate_placeholders(size: usize) -> String {
     std::iter::repeat("?")
         .take(size)
         .collect::<Vec<_>>()
@@ -978,6 +1002,13 @@ pub fn search_group(filters: Filters) -> Result<Vec<Channel>> {
         generate_placeholders(media_types.len())
     );
     sql_query += "\nAND hidden = 0";
+    sql_query += &country::sql_filter(
+        &sql,
+        &filters.source_ids,
+        &media_types,
+        filters.country.as_deref(),
+        "id",
+    )?;
     if filters.sort != sort_type::PROVIDER {
         let order = match filters.sort {
             sort_type::ALPHABETICAL_ASC => "ASC",

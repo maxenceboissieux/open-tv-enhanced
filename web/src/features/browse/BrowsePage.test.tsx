@@ -143,6 +143,20 @@ describe("BrowsePage", () => {
     await waitFor(() => expect(calls("search").length).toBeGreaterThan(before));
   });
 
+  it("filters a page by its remembered country and lists the page's countries", async () => {
+    localStorage.setItem("country:series", "FR");
+    vi.mocked(invoke).mockImplementation(async (cmd: string) =>
+      cmd === "search" ? [serie] : cmd === "get_countries" ? [{ code: "FR", count: 29 }, { code: "EX", count: 3 }] : undefined,
+    );
+    renderAt("/series");
+    await screen.findByRole("button", { name: "Ma Série" });
+    expect((calls("search")[0][1] as { filters: { country: string } }).filters.country).toBe("FR");
+    await waitFor(() => expect(calls("get_countries")).toHaveLength(1));
+    expect(calls("get_countries")[0][1]).toEqual({ sourceIds: [1], mediaTypes: [MediaType.Serie] });
+    expect(screen.getByRole("combobox", { name: "Pays" })).toHaveTextContent(/^FR · France$/);
+    localStorage.clear();
+  });
+
   it("hides bulk actions on the series seasons route", async () => {
     renderAt("/browse/series/1/123");
     await screen.findByRole("button", { name: "Ma Série" });

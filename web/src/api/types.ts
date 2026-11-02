@@ -103,6 +103,13 @@ export interface Filters {
   use_keywords: boolean;
   sort: number;
   season: number | null;
+  /** Category prefix code (FR, US…), live/movies/series pages only */
+  country?: string | null;
+}
+
+export interface CountryCount {
+  code: string;
+  count: number;
 }
 
 export interface ChannelHttpHeaders {

@@ -12,6 +12,16 @@ describe("buildFilters", () => {
     expect(f({ kind: "series" }).media_types).toEqual([2]);
   });
 
+  it("applies the page country only to live/movies/series", () => {
+    const c = { ...ctx, country: "FR" };
+    expect(f({ kind: "live" }, c).country).toBe("FR");
+    expect(f({ kind: "series", view: "categories" }, c).country).toBe("FR");
+    expect(f({ kind: "movies" }).country).toBeNull();
+    expect(f({ kind: "myList" }, c).country).toBeNull();
+    expect(f({ kind: "search", query: "x" }, c).country).toBeNull();
+    expect(f({ kind: "category", groupId: 3 }, c).country).toBeNull();
+  });
+
   it("categories view", () => {
     expect(f({ kind: "live", view: "categories" }).view_type).toBe(ViewType.Categories);
   });
