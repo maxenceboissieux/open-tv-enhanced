@@ -29,7 +29,7 @@ it("imports the chosen file with an undefined override when blank", async () => 
     expect(invoke).toHaveBeenCalledWith("import", { path: "/tmp/a.otv", sourceId: 4, nameOverride: undefined }),
   );
   expect(open).toHaveBeenCalledWith(
-    expect.objectContaining({ filters: [{ name: "Fred TV", extensions: ["otv", "otvg", "otvp"] }] }),
+    expect.objectContaining({ filters: [{ name: "OpenTV Enhanced", extensions: ["otv", "otvg", "otvp"] }] }),
   );
 });
 

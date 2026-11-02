@@ -113,7 +113,7 @@ export function SourceCard({ source, expiry }: { source: Source; expiry?: number
       const path = await save({
         title: "Choisir où exporter la source personnalisée",
         defaultPath: `${sanitizeFileName(source.name)}.otvp`,
-        filters: [{ name: "Fred TV", extensions: ["otvp"] }],
+        filters: [{ name: "OpenTV Enhanced", extensions: ["otvp"] }],
       });
       if (!path) return;
       await api.shareCustomSource(source, path);

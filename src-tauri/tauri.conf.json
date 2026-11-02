@@ -1,5 +1,5 @@
 {
-  "productName": "Fred TV",
+  "productName": "OpenTV Enhanced",
   "version": "2.0.0",
   "identifier": "dev.fredol.open-tv",
   "build": {
@@ -11,7 +11,7 @@
   "app": {
     "windows": [
       {
-        "title": "Fred TV (v2.0.0)",
+        "title": "OpenTV Enhanced (v2.0.0)",
         "width": 800,
         "height": 600,
         "resizable": true,

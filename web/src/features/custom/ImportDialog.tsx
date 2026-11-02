@@ -35,8 +35,8 @@ export function ImportDialog({ sourceId, open, onOpenChange }: Props) {
       const file = await openFile({
         multiple: false,
         directory: false,
-        title: "Sélectionner un fichier d'export Fred TV",
-        filters: [{ name: "Fred TV", extensions: ["otv", "otvg", "otvp"] }],
+        title: "Sélectionner un fichier d'export OpenTV Enhanced",
+        filters: [{ name: "OpenTV Enhanced", extensions: ["otv", "otvg", "otvp"] }],
       });
       if (!file) return;
       await api.importFile(file, sourceId, nameOverride.trim() || undefined);
@@ -56,7 +56,7 @@ export function ImportDialog({ sourceId, open, onOpenChange }: Props) {
         <DialogHeader>
           <DialogTitle>Importer</DialogTitle>
           <DialogDescription>
-            Importez un fichier .otv, .otvg ou .otvp exporté depuis Fred TV.
+            Importez un fichier .otv, .otvg ou .otvp exporté depuis OpenTV Enhanced.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1">

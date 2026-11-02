@@ -41,7 +41,8 @@ export function TopNav() {
       )}
     >
       <Link to="/" className="shrink-0 font-extrabold tracking-widest whitespace-nowrap">
-        OPEN TV
+        OPENTV
+        <span className="ml-1.5 hidden text-xs font-semibold tracking-wider text-white/60 min-[1000px]:inline">ENHANCED</span>
       </Link>
       <nav className="flex shrink-0 items-center gap-4 text-sm whitespace-nowrap">
         {LINKS.map((l) => (

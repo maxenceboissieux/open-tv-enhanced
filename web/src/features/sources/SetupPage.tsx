@@ -153,7 +153,7 @@ export function SetupPage() {
         multiple: false,
         directory: false,
         canCreateDirectories: false,
-        title: "Sélectionner un fichier d'export Fred TV (.otvp)",
+        title: "Sélectionner un fichier d'export OpenTV Enhanced (.otvp)",
         filters: [{ name: "extension", extensions: ["otvp"] }],
       });
       if (!file) return;
@@ -191,7 +191,7 @@ export function SetupPage() {
       <div className="w-full max-w-lg rounded-xl border border-border bg-card p-6 shadow-xl">
         <div className="mb-6 text-center">
           <div className="bg-gradient-to-r from-brand-from to-brand-to bg-clip-text text-3xl font-extrabold tracking-widest text-transparent">
-            OPEN TV
+            OPENTV ENHANCED
           </div>
           <h1 className="mt-3 text-lg font-semibold">
             {hasSources ? "Ajouter une autre source" : "Ajoutez votre première source"}

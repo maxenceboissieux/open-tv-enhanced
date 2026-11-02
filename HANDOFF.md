@@ -12,7 +12,7 @@
 - Remote : `origin` → `git@github.com:maxenceboissieux/open-tv-enhanced.git`
 - **Fork indépendant** : plus de resynchronisation prévue avec `Fredolx/open-tv` (pas de remote `upstream`). L'historique initial vient d'upstream (dernier commit : PR #422 « expiry »), tout le reste est propre au fork.
 - Correctifs Rust déjà mergés sur `main` (`a59c051`) : suppression des en-têtes HTTP avec leurs chaînes, rollback du refresh Xtream, refus de vider une source M3U vide, restream robuste (headers, port occupé), timeouts HTTP, `refresh_all` limité aux sources actives, IP WAN optionnelle, téléchargements nettoyés en cas d'erreur, EPG tolérant.
-- Version de l'app : **2.0.0** (synchronisée dans `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` — y compris le titre de fenêtre `"Fred TV (v2.0.0)"`). Penser à bumper les 3 ensemble.
+- Version de l'app : **2.0.0** (synchronisée dans `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` — y compris le titre de fenêtre `"OpenTV Enhanced (v2.0.0)"`). Penser à bumper les 3 ensemble.
 
 ### Fonctionnalités existantes
 - Import de sources : **fichier M3U**, **lien M3U**, **Xtream Codes**, + source **Custom** (chaînes créées à la main)

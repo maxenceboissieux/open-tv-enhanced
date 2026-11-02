@@ -4,5 +4,5 @@ import App from "./App";
 
 it("renders the app shell", () => {
   render(<App />);
-  expect(screen.getByText("OPEN TV")).toBeInTheDocument();
+  expect(screen.getByText("OPENTV ENHANCED")).toBeInTheDocument();
 });

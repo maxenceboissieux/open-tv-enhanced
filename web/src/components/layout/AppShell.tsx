@@ -46,7 +46,7 @@ export function AppShell() {
         role="alert"
         className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#0b0b0f] px-6 text-center text-foreground"
       >
-        <span className="text-2xl font-extrabold tracking-widest">OPEN TV</span>
+        <span className="text-2xl font-extrabold tracking-widest">OPENTV ENHANCED</span>
         <p className="text-lg font-semibold">Impossible de charger l'application</p>
         <p className="max-w-xl break-words text-sm text-muted-foreground">{errorMessage(error)}</p>
         <Button onClick={retry}>Réessayer</Button>
@@ -60,7 +60,7 @@ export function AppShell() {
         aria-label="Chargement"
         className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#0b0b0f] text-foreground"
       >
-        <span className="text-2xl font-extrabold tracking-widest">OPEN TV</span>
+        <span className="text-2xl font-extrabold tracking-widest">OPENTV ENHANCED</span>
         <Loader2 className="size-6 animate-spin text-zinc-500" />
       </div>
     );
