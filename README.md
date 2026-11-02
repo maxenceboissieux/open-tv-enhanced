@@ -85,6 +85,22 @@ docker run --rm -it \
 ```
 
 
+## Development
+
+Requirements: Node 22+, pnpm 10 (`corepack enable`), Rust, and the Tauri 2 system dependencies.
+
+```bash
+pnpm install              # Tauri CLI (repo root)
+pnpm --dir web install    # React front
+pnpm dev                  # tauri dev (Vite on :1420 + native window)
+pnpm build                # tauri build
+pnpm test                 # front tests (Vitest)
+pnpm --dir web build      # type-check + production build of the front
+cd src-tauri && cargo test
+```
+
+The front lives in `web/` (React 19, Vite, TypeScript, Tailwind v4, shadcn/ui). The Rust backend is in `src-tauri/`.
+
 ## Feedback
 Feel free to submit any kind of feedback by creating a new issue.
 
