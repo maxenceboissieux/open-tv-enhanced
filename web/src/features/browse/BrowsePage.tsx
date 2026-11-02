@@ -4,7 +4,7 @@ import { useLocation, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import { api } from "@/api/commands";
-import { MediaType, SortType, ViewType } from "@/api/types";
+import { MediaType, SortType, ViewType, type Channel } from "@/api/types";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { belongsToView } from "@/features/actions/cache-patch";
+import { VersionPicker } from "@/features/versions/VersionPicker";
 import { useSearch } from "@/hooks/use-search";
 import { loadPageCountry, savePageCountry } from "@/lib/countries";
 import { reportError } from "@/lib/errors";
@@ -89,6 +90,8 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
     if (countryPage) savePageCountry(countryPage, c);
   };
   const [confirmClear, setConfirmClear] = useState(false);
+  // Kept after closing so the dialog can animate out
+  const [picker, setPicker] = useState<{ card: Channel; open: boolean } | null>(null);
 
   const tab = TABS.includes(sp.get("tab") as MyListTab) ? (sp.get("tab") as MyListTab) : "favorites";
   const view = sp.get("view") === "categories" ? "categories" : "all";
@@ -167,6 +170,18 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
     }
   };
 
+  const hideAllVersions = async (card: Channel) => {
+    try {
+      const versions = await api.getVersions({ ...filters, page: 1 }, card.tmdb as number);
+      await api.hideChannels(versions.map((v) => v.id as number));
+      await queryClient.invalidateQueries({ queryKey: ["search"] });
+      await queryClient.invalidateQueries({ queryKey: ["home"] });
+      toast.success(`« ${card.title ?? card.name} » masqué`);
+    } catch (e) {
+      reportError(e, "Impossible de masquer les versions");
+    }
+  };
+
   return (
     <div className="flex flex-col gap-5 px-6 py-6">
       <Breadcrumbs title={title} parent={parent} showBack={parent !== undefined || kind === "search"} />
@@ -222,7 +237,18 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
         isNextPageError={isFetchNextPageError}
         onRetry={retry}
         emptyMessage={emptyMessage}
+        onOpenVersions={filters.group_versions ? (card) => setPicker({ card, open: true }) : undefined}
+        onHideAllVersions={filters.group_versions ? (card) => void hideAllVersions(card) : undefined}
       />
+      )}
+      {picker && (
+        <VersionPicker
+          key={`${picker.card.source_id}-${picker.card.tmdb}`}
+          open={picker.open}
+          card={picker.card}
+          filters={filters}
+          onClose={() => setPicker((p) => (p ? { ...p, open: false } : p))}
+        />
       )}
       <AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
         <AlertDialogContent>

@@ -34,6 +34,8 @@ interface ChannelActionMenuProps {
   view: ViewType;
   /** The card; receives the "…" menu to place in its `menu` slot. */
   children: ReactNode | ((menu: ReactNode) => ReactNode);
+  /** Called after an action succeeded, for lists the cache patch does not reach. */
+  onDone?: (id: ActionId) => void;
 }
 
 interface ItemProps {
@@ -42,7 +44,7 @@ interface ItemProps {
   children: ReactNode;
 }
 
-function useChannelActions(channel: Channel, requestDeleteGroup: () => void) {
+function useChannelActions(channel: Channel, requestDeleteGroup: () => void, onDone?: (id: ActionId) => void) {
   const queryClient = useQueryClient();
   const { play } = usePlay();
   const isGroup = channel.media_type === MediaType.Group;
@@ -124,6 +126,7 @@ function useChannelActions(channel: Channel, requestDeleteGroup: () => void) {
   return async (id: ActionId) => {
     try {
       await handlers[id]();
+      onDone?.(id);
     } catch (e) {
       reportError(e, `${ACTION_LABELS[id]} : échec`);
     }
@@ -153,7 +156,7 @@ const DropdownItem = ({ onSelect, variant, children }: ItemProps) => (
   </DropdownMenuItem>
 );
 
-export function ChannelActionMenu({ channel, view, children }: ChannelActionMenuProps) {
+export function ChannelActionMenu({ channel, view, children, onDone }: ChannelActionMenuProps) {
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);
   const playing = usePlaybackStore((s) => channel.id != null && s.playing.has(channel.id));
   const isDownloading = useDownloadsStore((s) => channel.id != null && s.isDownloading(channel.id));
@@ -164,7 +167,7 @@ export function ChannelActionMenu({ channel, view, children }: ChannelActionMenu
     })),
   );
   const queryClient = useQueryClient();
-  const run = useChannelActions(channel, () => setConfirmDeleteGroup(true));
+  const run = useChannelActions(channel, () => setConfirmDeleteGroup(true), onDone);
   const actions = getAvailableActions(channel, { view, isCustom, isXtream, isDownloading });
 
   const menu =

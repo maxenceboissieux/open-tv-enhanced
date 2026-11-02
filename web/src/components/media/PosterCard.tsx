@@ -23,7 +23,7 @@ export function PosterCard({ channel, onActivate, menu, focused }: PosterCardPro
       <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-zinc-900">
         <MediaImage sources={channelImages(channel)} name={channel.name} className="text-3xl" />
         {versions > 1 && (
-          <span className="absolute top-1.5 right-1.5 z-[5] flex items-center gap-1 rounded border border-white/20 bg-black/70 px-1.5 py-0.5 text-[10px] leading-none font-bold">
+          <span className="absolute top-1.5 left-1.5 z-[5] flex items-center gap-1 rounded border border-white/20 bg-black/70 px-1.5 py-0.5 text-[10px] leading-none font-bold">
             {channel.has_preferred && preferred && <i aria-hidden className="size-1.5 rounded-full bg-brand-to" />}
             {`${versions} versions${channel.has_preferred && preferred ? ` · ${preferred}` : ""}`}
           </span>

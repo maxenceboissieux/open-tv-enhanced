@@ -205,6 +205,42 @@ describe("BrowsePage", () => {
     expect(screen.getByText("Introuvable")).toBeInTheDocument();
     expect(calls("search")).toHaveLength(0);
   });
+
+  const grouped: Channel = { ...serie, title: "Ted Lasso", name: "Ted Lasso_fr", tmdb: 97546, versions: 3 };
+  const groupedVersions = [10, 11, 12].map((id) => ({ ...serie, id, name: `Ted Lasso ${id}`, tmdb: 97546, lang: "VF" }));
+
+  it("opens the picker for a grouped card", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "search") return [grouped];
+      if (cmd === "get_versions") return groupedVersions;
+      if (cmd === "get_version_info") return new Promise(() => {});
+      return undefined;
+    });
+    renderAt("/series");
+    fireEvent.click(await screen.findByRole("button", { name: "Ted Lasso" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    await waitFor(() => expect(calls("get_versions")).toHaveLength(1));
+    const searchFilters = (calls("search")[0][1] as { filters: object }).filters;
+    expect(calls("get_versions")[0][1]).toEqual({ filters: { ...searchFilters, page: 1 }, tmdb: 97546 });
+    expect(calls("get_episodes")).toHaveLength(0);
+  });
+
+  it("hide all versions removes the card", async () => {
+    let hidden = false;
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "search") return hidden ? [] : [grouped];
+      if (cmd === "get_versions") return groupedVersions;
+      if (cmd === "hide_channels") hidden = true;
+      return undefined;
+    });
+    renderAt("/series");
+    fireEvent.contextMenu(await screen.findByRole("button", { name: "Ted Lasso" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Masquer toutes les versions" }));
+    await waitFor(() => expect(calls("hide_channels")).toHaveLength(1));
+    expect(calls("hide_channels")[0][1]).toEqual({ ids: [10, 11, 12] });
+    expect(calls("get_versions")).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Ted Lasso" })).not.toBeInTheDocument());
+  });
 });
 
 describe("MediaGrid infinite scroll", () => {

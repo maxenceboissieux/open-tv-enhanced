@@ -1312,9 +1312,12 @@ fn get_versions_on(conn: &rusqlite::Connection, filters: Filters, tmdb: i64) -> 
     let preferred = filters.preferred_version.as_deref().unwrap_or("");
     let channels = conn
         .prepare(&format!(
-            "SELECT * FROM channels\nWHERE {conditions}\nAND tmdb = ?\nORDER BY id"
+            "SELECT *, (SELECT name FROM groups WHERE groups.id = channels.group_id) AS group_name
+             FROM channels\nWHERE {conditions}\nAND tmdb = ?\nORDER BY id"
         ))?
-        .query_map(params_from_iter(params), row_to_channel)?
+        .query_map(params_from_iter(params), |row| {
+            Ok(Channel { group: row.get("group_name")?, ..row_to_channel(row)? })
+        })?
         .filter_map(Result::ok)
         .map(|c| Channel {
             has_preferred: Some(versions::satisfies(preferred, c.lang.as_deref().unwrap_or(""))),
@@ -2343,6 +2346,17 @@ mod tests {
         for c in &rows {
             assert_eq!(c.has_preferred, Some(c.name == "Ted Lasso_eng"), "{}", c.name);
         }
+    }
+
+    #[test]
+    fn get_versions_returns_category_name() {
+        let conn = grouping_db();
+        let rows = get_versions_on(&conn, series_filters(), 97546).unwrap();
+        let groups: Vec<_> = rows.iter().map(|c| (c.name.as_str(), c.group.as_deref())).collect();
+        assert_eq!(
+            groups,
+            [("Ted Lasso_fr", Some("|FR| A")), ("Ted Lasso-fr", Some("|FR| A")), ("Ted Lasso_eng", Some("|EN| B"))]
+        );
     }
 
     #[test]
