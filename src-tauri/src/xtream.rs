@@ -217,10 +217,27 @@ async fn get_xtream_http_data<T>(mut url: Url, action: &str, user_agent: &String
 where
     T: serde::de::DeserializeOwned,
 {
+    const ATTEMPTS: u32 = 3;
     let client = http_client_builder().user_agent(user_agent).build()?;
     url.query_pairs_mut().append_pair("action", action);
-    let data = client.get(url).send().await?.json::<T>().await?;
-    Ok(data)
+    let mut attempt = 1;
+    loop {
+        // Providers often cut huge lists (VOD) mid-transfer: retry those, but not
+        // unreachable hosts or non-JSON answers, which would fail the same way again
+        let body = match client.get(url.clone()).send().await {
+            Ok(res) => res.bytes().await,
+            Err(e) => Err(e),
+        };
+        match body {
+            Ok(bytes) => return Ok(serde_json::from_slice::<T>(&bytes)?),
+            Err(e) if attempt < ATTEMPTS && (e.is_body() || e.is_decode() || e.is_timeout()) => {
+                log::log(format!("Retrying {action} after: {:?}", e));
+                tokio::time::sleep(Duration::from_millis(500 * attempt as u64)).await;
+                attempt += 1;
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
 }
 
 fn process_xtream(
@@ -702,5 +719,51 @@ mod test_xtream {
         let url = epg.timeshift_url.unwrap();
         assert!(url.contains("duration=60"));
         assert!(url.contains("stream=7"));
+    }
+}
+
+#[cfg(test)]
+mod http_retry_tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    /// Serves `truncated` broken chunked responses (connection closed mid-body), then a valid one
+    async fn flaky_server(truncated: usize) -> (Url, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}/player_api.php", listener.local_addr().unwrap())).unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = hits.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let n = counter.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+                let body = if n < truncated { "5\r\n[1,2," } else { "5\r\n[1,2]\r\n0\r\n\r\n" };
+                let _ = sock.write_all(format!("{head}{body}").as_bytes()).await;
+                let _ = sock.shutdown().await;
+            }
+        });
+        (url, hits)
+    }
+
+    #[tokio::test]
+    async fn retries_a_body_cut_mid_transfer() {
+        let (url, hits) = flaky_server(1).await;
+        let data: Vec<u32> = get_xtream_http_data(url, GET_VODS, &"ua".to_string()).await.unwrap();
+        assert_eq!(data, vec![1, 2]);
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn gives_up_after_three_attempts() {
+        let (url, hits) = flaky_server(usize::MAX).await;
+        let res: Result<Vec<u32>> = get_xtream_http_data(url, GET_VODS, &"ua".to_string()).await;
+        assert!(res.is_err());
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
     }
 }
