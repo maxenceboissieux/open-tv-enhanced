@@ -23,7 +23,7 @@ import { useAppStore } from "@/store/app-store";
 import { Breadcrumbs } from "./Breadcrumbs";
 import { BrowseToolbar } from "./BrowseToolbar";
 import { MediaGrid } from "./MediaGrid";
-import { ALL_TYPES, buildFilters, type BrowseKind, type BrowseRoute, type MyListTab } from "./filters";
+import { ALL_TYPES, buildFilters, parseTypes, type BrowseKind, type BrowseRoute, type MyListTab } from "./filters";
 
 const TITLES: Partial<Record<BrowseKind, string>> = {
   live: "TV en direct",
@@ -40,15 +40,6 @@ const EMPTY: Record<MyListTab, string> = {
 
 const TABS: MyListTab[] = ["favorites", "history", "hidden"];
 const TAB_LABELS: Record<MyListTab, string> = { favorites: "Favoris", history: "Historique", hidden: "Masqués" };
-
-function parseTypes(raw: string | null): MediaType[] | undefined {
-  if (!raw) return undefined;
-  const list = raw
-    .split(",")
-    .map(Number)
-    .filter((n) => n === 0 || n === 1 || n === 2);
-  return list.length > 0 ? (list as MediaType[]) : undefined;
-}
 
 const num = (v: string | undefined) => (v === undefined ? undefined : Number(v));
 

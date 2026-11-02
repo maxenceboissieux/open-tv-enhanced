@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChannelActionMenu } from "@/features/actions/ChannelActionMenu";
 import { usePlay } from "@/features/actions/use-play";
+import { useGridNavigation } from "@/hooks/use-grid-navigation";
 import { reportError } from "@/lib/errors";
 import { ALL_TYPES, type BrowseRoute } from "./filters";
 
@@ -56,6 +57,15 @@ export function MediaGrid({
   const [showTop, setShowTop] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
   const inFlight = useRef(new Set<number>());
+  const gridRef = useRef<HTMLDivElement>(null);
+  useGridNavigation(gridRef);
+  const focusedFirst = useRef(false);
+  const focusFirst = route.kind === "category" || route.kind === "series-seasons" || route.kind === "season";
+  useEffect(() => {
+    if (!focusFirst || focusedFirst.current || isLoading || items.length === 0) return;
+    focusedFirst.current = true;
+    gridRef.current?.querySelector<HTMLElement>("[data-nav-item]")?.focus();
+  }, [focusFirst, isLoading, items.length]);
 
   useEffect(() => {
     const onScroll = () => setShowTop(window.scrollY > 300);
@@ -144,7 +154,7 @@ export function MediaGrid({
 
   return (
     <>
-      <div className="grid gap-4 [&_[data-nav-item]]:w-full" style={gridStyle}>
+      <div ref={gridRef} className="grid gap-4 [&_[data-nav-item]]:w-full" style={gridStyle}>
         {isLoading
           ? Array.from({ length: 18 }, (_, i) => (
               <Skeleton key={i} data-testid="grid-skeleton" className={min === 150 ? "aspect-[2/3]" : "h-20"} />

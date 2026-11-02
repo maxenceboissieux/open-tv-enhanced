@@ -57,6 +57,7 @@ export function TopNav() {
         <div className="relative">
           <Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" />
           <Input
+            id="global-search"
             aria-label="Rechercher"
             placeholder="Rechercher"
             className="w-56 pl-8"

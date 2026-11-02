@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "@/components/ui/carousel";
+import { useGridNavigation } from "@/hooks/use-grid-navigation";
 
 interface MediaRowProps {
   title: string;
@@ -11,8 +12,10 @@ interface MediaRowProps {
 
 export function MediaRow({ title, subtitle, seeAllHref, children }: MediaRowProps) {
   const items = Array.isArray(children) ? children : [children];
+  const ref = useRef<HTMLElement>(null);
+  useGridNavigation(ref);
   return (
-    <section className="group/row px-6 pt-4">
+    <section ref={ref} className="group/row px-6 pt-4">
       <div className="mb-2 flex items-baseline gap-2">
         <h3 className="text-base font-bold">{title}</h3>
         {subtitle && <span className="text-xs text-zinc-500">{subtitle}</span>}

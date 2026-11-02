@@ -1,10 +1,12 @@
 import { Outlet } from "react-router";
 import { WhatsNewDialog } from "@/features/startup/WhatsNewDialog";
+import { useShortcuts } from "@/hooks/use-shortcuts";
 import { useStartup } from "@/features/startup/use-startup";
 import { useAppStore } from "@/store/app-store";
 import { TopNav } from "./TopNav";
 
 export function AppShell() {
+  useShortcuts();
   const { showWhatsNew, closeWhatsNew } = useStartup();
   const appVersion = useAppStore((s) => s.appVersion);
   return (

@@ -92,3 +92,13 @@ export function buildFilters(route: BrowseRoute, ctx: FilterContext): Omit<Filte
       };
   }
 }
+
+/** Parses the `?types=` URL param (comma-separated MediaType numbers). */
+export function parseTypes(raw: string | null): MediaType[] | undefined {
+  if (!raw) return undefined;
+  const list = raw
+    .split(",")
+    .map(Number)
+    .filter((n) => n === 0 || n === 1 || n === 2);
+  return list.length > 0 ? (list as MediaType[]) : undefined;
+}
