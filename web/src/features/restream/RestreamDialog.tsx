@@ -13,7 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { reportError } from "@/lib/errors";
+import { errorMessage, reportError } from "@/lib/errors";
 import { sanitizeFileName } from "@/features/actions/use-play";
 
 interface Props {
@@ -22,10 +22,12 @@ interface Props {
   onOpenChange: (open: boolean) => void;
 }
 
-type Phase = "idle" | "starting" | "running";
+type Phase = "idle" | "starting" | "running" | "stopping";
 
 export function RestreamDialog({ channel, open, onOpenChange }: Props) {
   const [info, setInfo] = useState<NetworkInfo | null>(null);
+  const [netError, setNetError] = useState<string | null>(null);
+  const [listenerReady, setListenerReady] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [address, setAddress] = useState("");
   const [watching, setWatching] = useState(false);
@@ -37,17 +39,35 @@ export function RestreamDialog({ channel, open, onOpenChange }: Props) {
     if (mounted.current) setPhase(p);
   }
 
+  /** Asks the backend to stop; the phase returns to idle when the start promise settles. */
+  async function stop() {
+    const previous = phaseRef.current;
+    if (previous === "idle" || previous === "stopping") return;
+    updatePhase("stopping");
+    try {
+      await api.stopRestream();
+    } catch (e) {
+      reportError(e);
+      if (phaseRef.current === "stopping") updatePhase(previous);
+    }
+  }
+  const stopRef = useRef(stop);
+  stopRef.current = stop;
+
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      if (phaseRef.current === "running") api.stopRestream().catch((e) => reportError(e));
+      void stopRef.current();
     };
   }, []);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    setInfo(null);
+    setNetError(null);
+    setListenerReady(false);
     api
       .getNetworkInfo()
       .then((n) => {
@@ -55,14 +75,26 @@ export function RestreamDialog({ channel, open, onOpenChange }: Props) {
         setInfo(n);
         setAddress(n.local_ips[0] ?? n.wan_ip ?? "");
       })
-      .catch((e) => reportError(e));
+      .catch((e) => {
+        if (cancelled) return;
+        setNetError(errorMessage(e));
+        reportError(e);
+      });
     let unlisten: (() => void) | undefined;
     onRestreamStarted(() => {
-      if (!cancelled) updatePhase("running");
-    }).then((u) => {
-      if (cancelled) u();
-      else unlisten = u;
-    });
+      if (phaseRef.current === "starting") updatePhase("running");
+    })
+      .then((u) => {
+        if (cancelled) {
+          u();
+          return;
+        }
+        unlisten = u;
+        setListenerReady(true);
+      })
+      .catch((e) => {
+        if (!cancelled) reportError(e);
+      });
     return () => {
       cancelled = true;
       unlisten?.();
@@ -70,7 +102,7 @@ export function RestreamDialog({ channel, open, onOpenChange }: Props) {
   }, [open]);
 
   async function start() {
-    if (!info) return;
+    if (!info || phaseRef.current !== "idle") return;
     updatePhase("starting");
     try {
       await api.startRestream(channel, info.port);
@@ -78,14 +110,6 @@ export function RestreamDialog({ channel, open, onOpenChange }: Props) {
       reportError(e);
     }
     updatePhase("idle");
-  }
-
-  async function stop() {
-    try {
-      await api.stopRestream();
-    } catch (e) {
-      reportError(e);
-    }
   }
 
   async function watch() {
@@ -100,13 +124,13 @@ export function RestreamDialog({ channel, open, onOpenChange }: Props) {
   }
 
   async function share() {
-    const file = await save({
-      canCreateDirectories: true,
-      title: "Choisir où exporter le re-stream",
-      defaultPath: `${sanitizeFileName(channel.name)}_rst.otv`,
-    });
-    if (!file) return;
     try {
+      const file = await save({
+        canCreateDirectories: true,
+        title: "Choisir où exporter le re-stream",
+        defaultPath: `${sanitizeFileName(channel.name)}_rst.otv`,
+      });
+      if (!file) return;
       await api.shareRestream(address, channel, file);
       toast.success(`Re-stream exporté vers ${file}`);
     } catch (e) {
@@ -115,10 +139,7 @@ export function RestreamDialog({ channel, open, onOpenChange }: Props) {
   }
 
   function handleOpenChange(next: boolean) {
-    if (!next) {
-      if (phaseRef.current === "starting") return;
-      if (phaseRef.current === "running") void stop();
-    }
+    if (!next) void stop();
     onOpenChange(next);
   }
 
@@ -133,6 +154,11 @@ export function RestreamDialog({ channel, open, onOpenChange }: Props) {
             Partagez ce direct sur votre réseau local ou sur Internet.
           </DialogDescription>
         </DialogHeader>
+        {netError && (
+          <p role="alert" className="text-sm text-red-400">
+            {netError}
+          </p>
+        )}
         {!running ? (
           <div className="space-y-3 text-sm text-muted-foreground">
             <p>
@@ -181,15 +207,20 @@ export function RestreamDialog({ channel, open, onOpenChange }: Props) {
         )}
         <DialogFooter>
           {!running ? (
-            <Button disabled={phase === "starting" || !info} onClick={() => void start()}>
-              Démarrer
+            <Button
+              disabled={phase !== "idle" || !info || !listenerReady}
+              onClick={() => void start()}
+            >
+              {phase === "stopping" ? "Arrêt…" : "Démarrer"}
             </Button>
           ) : (
             <>
               <Button variant="secondary" disabled={watching} onClick={() => void watch()}>
                 Se regarder
               </Button>
-              <Button onClick={() => void share()}>Partager</Button>
+              <Button disabled={!address} onClick={() => void share()}>
+                Partager
+              </Button>
               <Button variant="destructive" onClick={() => void stop()}>
                 Arrêter
               </Button>

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -6,6 +6,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { MediaType, type Channel, type NetworkInfo } from "@/api/types";
 import { RestreamDialog } from "./RestreamDialog";
 
+import { toast } from "sonner";
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const channel: Channel = {
@@ -101,4 +102,95 @@ it("returns to idle when start fails", async () => {
   await waitFor(() => expect(start).toBeDisabled());
   await act(async () => startResult.reject("port in use"));
   await waitFor(() => expect(screen.getByText("Démarrer")).toBeEnabled());
+});
+
+function stopCalls() {
+  return vi.mocked(invoke).mock.calls.filter(([c]) => c === "stop_restream").length;
+}
+
+it("registers the listener before start_restream and gates Démarrer on it", async () => {
+  setupApi({ port: 8000, local_ips: ["192.168.1.2"], wan_ip: null });
+  let release!: (u: () => void) => void;
+  vi.mocked(listen).mockImplementation(
+    (() => new Promise((res) => (release = res))) as never,
+  );
+  render(<RestreamDialog channel={channel} open onOpenChange={() => {}} />);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("get_network_info", {}));
+  const start = screen.getByText("Démarrer");
+  await new Promise((r) => setTimeout(r, 10));
+  expect(start).toBeDisabled();
+  await act(async () => release(() => {}));
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("start_restream", { channel, port: 8000 }));
+  expect(vi.mocked(listen).mock.invocationCallOrder[0]).toBeLessThan(
+    vi.mocked(invoke).mock.invocationCallOrder.at(-1)!,
+  );
+});
+
+it("closing while starting stops the restream and closes", async () => {
+  setupApi({ port: 8000, local_ips: ["192.168.1.2"], wan_ip: null });
+  const onOpenChange = vi.fn();
+  render(<RestreamDialog channel={channel} open onOpenChange={onOpenChange} />);
+  const start = await screen.findByText("Démarrer");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(start).toBeDisabled());
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  await waitFor(() => expect(stopCalls()).toBe(1));
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});
+
+it("Arrêter enters stopping, calls stop once, and returns to idle when start settles", async () => {
+  setupApi({ port: 8000, local_ips: ["192.168.1.2"], wan_ip: null });
+  await startAndRun();
+  fireEvent.click(screen.getByText("Arrêter"));
+  const stopping = await screen.findByText("Arrêt…");
+  expect(stopping).toBeDisabled();
+  expect(stopCalls()).toBe(1);
+  await act(async () => startResult.resolve());
+  await waitFor(() => expect(screen.getByText("Démarrer")).toBeEnabled());
+  expect(stopCalls()).toBe(1);
+});
+
+it("unmounting while running stops the restream", async () => {
+  setupApi({ port: 8000, local_ips: ["192.168.1.2"], wan_ip: null });
+  render(<RestreamDialog channel={channel} open onOpenChange={() => {}} />);
+  const start = await screen.findByText("Démarrer");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(start).toBeDisabled());
+  act(() => startedCb());
+  await screen.findByText("Partager");
+  cleanup();
+  await waitFor(() => expect(stopCalls()).toBe(1));
+});
+
+it("unlistens when the dialog closes", async () => {
+  setupApi({ port: 8000, local_ips: ["192.168.1.2"], wan_ip: null });
+  const unlisten = vi.fn();
+  vi.mocked(listen).mockImplementation((async () => unlisten) as never);
+  const { rerender } = render(<RestreamDialog channel={channel} open onOpenChange={() => {}} />);
+  await waitFor(() => expect(screen.getByText("Démarrer")).toBeEnabled());
+  rerender(<RestreamDialog channel={channel} open={false} onOpenChange={() => {}} />);
+  expect(unlisten).toHaveBeenCalled();
+});
+
+it("disables Démarrer and shows an error when network info fails", async () => {
+  setupApi({ port: 8000, local_ips: [], wan_ip: null });
+  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    if (cmd === "get_network_info") throw "no network";
+    return undefined;
+  });
+  render(<RestreamDialog channel={channel} open onOpenChange={() => {}} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("no network");
+  expect(screen.getByText("Démarrer")).toBeDisabled();
+});
+
+it("reports a save() rejection when sharing", async () => {
+  setupApi({ port: 8000, local_ips: ["192.168.1.2"], wan_ip: null });
+  vi.mocked(save).mockRejectedValue("denied");
+  await startAndRun();
+  fireEvent.click(screen.getByText("Partager"));
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
 });

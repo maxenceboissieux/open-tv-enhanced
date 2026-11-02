@@ -156,23 +156,23 @@ export function EpgDialog({ channel, open, onOpenChange }: Props) {
                             <Download className="size-4" /> Télécharger
                           </Button>
                         )}
-                        {future && (
+                        {(future || isOn) && (
                           <Tooltip>
                             <TooltipTrigger asChild>
-                              <span>
+                              <span tabIndex={!isOn && !trayEnabled ? 0 : undefined}>
                                 <Button
                                   size="icon"
                                   variant="ghost"
                                   aria-label={isOn ? "Supprimer le rappel" : "Ajouter un rappel"}
                                   aria-pressed={isOn}
-                                  disabled={!trayEnabled || busy === epg.epg_id}
+                                  disabled={(!isOn && !trayEnabled) || busy === epg.epg_id}
                                   onClick={() => void toggle(epg)}
                                 >
                                   {isOn ? <BellRing className="size-4" /> : <Bell className="size-4" />}
                                 </Button>
                               </span>
                             </TooltipTrigger>
-                            {!trayEnabled && <TooltipContent>{TRAY_HINT}</TooltipContent>}
+                            {!isOn && !trayEnabled && <TooltipContent>{TRAY_HINT}</TooltipContent>}
                           </Tooltip>
                         )}
                       </div>

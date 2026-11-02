@@ -6,6 +6,7 @@ import { useAppStore } from "@/store/app-store";
 import * as dialogs from "@/features/actions/dialogs";
 import { EpgDialog } from "./EpgDialog";
 
+import { toast } from "sonner";
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const channel: Channel = {
@@ -118,4 +119,42 @@ it("shows empty and error states", async () => {
   });
   render(<EpgDialog channel={channel} open onOpenChange={() => {}} />);
   expect(await screen.findByRole("alert")).toHaveTextContent("boom");
+});
+
+it("flips the bell after a toggle and reports add_epg errors", async () => {
+  let ids: string[] = [];
+  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    if (cmd === "get_epg") return [future];
+    if (cmd === "get_epg_ids") return ids;
+    if (cmd === "add_epg") {
+      ids = ["e1"];
+      return undefined;
+    }
+    return undefined;
+  });
+  setup();
+  fireEvent.click(await screen.findByLabelText("Ajouter un rappel"));
+  expect(await screen.findByLabelText("Supprimer le rappel")).toBeInTheDocument();
+});
+
+it("reports add_epg failures", async () => {
+  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    if (cmd === "get_epg") return [future];
+    if (cmd === "get_epg_ids") return [];
+    if (cmd === "add_epg") throw "nope";
+    return undefined;
+  });
+  setup();
+  fireEvent.click(await screen.findByLabelText("Ajouter un rappel"));
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+});
+
+it("still allows removing a scheduled past programme when the tray is off", async () => {
+  useAppStore.setState({ settings: { enable_tray_icon: false } as never });
+  mockApi([{ ...past, has_archive: false, timeshift_url: null }], ["e2"]);
+  setup();
+  const bell = await screen.findByLabelText("Supprimer le rappel");
+  expect(bell).toBeEnabled();
+  fireEvent.click(bell);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("remove_epg", { epgId: "e2" }));
 });
