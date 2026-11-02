@@ -8,7 +8,10 @@
     "build": "tauri build",
     "buildMac": "APPLE_SIGNING_IDENTITY=J5GA8GVZ43 tauri build --target universal-apple-darwin",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "ng test",
+    "dev:react": "tauri dev --config src-tauri/tauri.react.conf.json",
+    "build:web": "pnpm --dir web build",
+    "test:web": "pnpm --dir web test --run"
   },
   "private": true,
   "dependencies": {
