@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Channel } from "@/api/types";
 import { EpgDialog } from "@/features/epg/EpgDialog";
+import { RestreamDialog } from "@/features/restream/RestreamDialog";
 import { registerDialog, type DialogKind } from "./dialogs";
 
 interface Active {
@@ -9,7 +10,7 @@ interface Active {
   open: boolean;
 }
 
-const KINDS: DialogKind[] = ["epg"];
+const KINDS: DialogKind[] = ["epg", "restream"];
 
 /** Renders the dialog requested through openDialog(). Mount once. */
 export function DialogHost() {
@@ -31,6 +32,8 @@ export function DialogHost() {
   switch (active.kind) {
     case "epg":
       return <EpgDialog {...props} />;
+    case "restream":
+      return <RestreamDialog {...props} />;
     default:
       return null;
   }
