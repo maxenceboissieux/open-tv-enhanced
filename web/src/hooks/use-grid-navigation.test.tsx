@@ -51,5 +51,30 @@ describe("useGridNavigation", () => {
     input.focus();
     fireEvent.keyDown(screen.getByTestId("i0"), { key: "ArrowRight" });
     expect(input).toHaveFocus();
+    expect(screen.getByTestId("i1")).not.toHaveFocus();
+  });
+
+  it("keeps working when the container is empty first and remounts later", () => {
+    function Late({ show }: { show: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useGridNavigation(ref);
+      return show ? (
+        <div ref={ref}>
+          {[0, 1].map((i) => (
+            <div key={i} data-nav-item="" tabIndex={0} data-testid={`i${i}`} />
+          ))}
+        </div>
+      ) : (
+        <p>empty</p>
+      );
+    }
+    const { rerender } = render(<Late show={false} />);
+    rerender(<Late show />);
+    [0, 1].forEach((i) => {
+      screen.getByTestId(`i${i}`).getBoundingClientRect = () => ({ top: 0, left: i * 100 }) as DOMRect;
+    });
+    screen.getByTestId("i0").focus();
+    fireEvent.keyDown(screen.getByTestId("i0"), { key: "ArrowRight" });
+    expect(screen.getByTestId("i1")).toHaveFocus();
   });
 });

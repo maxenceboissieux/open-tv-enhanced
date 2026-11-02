@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { nextFocusIndex, type NavDirection } from "@/lib/grid-nav";
 
 const DIRECTIONS: Record<string, NavDirection> = {
@@ -26,11 +26,19 @@ function openContextMenu(el: HTMLElement) {
  * Arrow-key / remote navigation over the `[data-nav-item]` elements of a container (real DOM focus).
  * Enter activation is handled by the items themselves (Interactive).
  */
-export function useGridNavigation(containerRef: RefObject<HTMLElement | null>) {
+export function useGridNavigation(
+  containerRef: RefObject<HTMLElement | null>,
+  /** Custom "bring into view" (e.g. Embla); replaces native scrollIntoView and focus scrolling. */
+  scrollToItem?: (el: HTMLElement) => void,
+) {
+  const scrollRef = useRef(scrollToItem);
+  scrollRef.current = scrollToItem;
   useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
+    // Listen on the document and resolve the container at event time, so the hook keeps
+    // working when the container element is unmounted/remounted (empty/error states).
     const onKeyDown = (e: KeyboardEvent) => {
+      const container = containerRef.current;
+      if (!container) return;
       const active = document.activeElement;
       if (active && FORM_TAGS.includes(active.tagName)) return;
       const item = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-nav-item]");
@@ -56,10 +64,12 @@ export function useGridNavigation(containerRef: RefObject<HTMLElement | null>) {
         return;
       }
       e.preventDefault();
-      items[next].focus();
-      items[next].scrollIntoView?.({ block: "nearest" });
+      const custom = scrollRef.current;
+      items[next].focus({ preventScroll: !!custom });
+      if (custom) custom(items[next]);
+      else items[next].scrollIntoView?.({ block: "nearest" });
     };
-    container.addEventListener("keydown", onKeyDown);
-    return () => container.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, [containerRef]);
 }

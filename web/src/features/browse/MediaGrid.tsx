@@ -64,6 +64,8 @@ export function MediaGrid({
   useEffect(() => {
     if (!focusFirst || focusedFirst.current || isLoading || items.length === 0) return;
     focusedFirst.current = true;
+    const a = document.activeElement as HTMLElement | null;
+    if (a && (["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName) || a.isContentEditable)) return;
     gridRef.current?.querySelector<HTMLElement>("[data-nav-item]")?.focus();
   }, [focusFirst, isLoading, items.length]);
 

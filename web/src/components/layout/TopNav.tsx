@@ -1,6 +1,7 @@
 import { Search, Settings } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
+import { SEARCH_INPUT_ID } from "@/hooks/use-shortcuts";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -57,7 +58,7 @@ export function TopNav() {
         <div className="relative">
           <Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" />
           <Input
-            id="global-search"
+            id={SEARCH_INPUT_ID}
             aria-label="Rechercher"
             placeholder="Rechercher"
             className="w-56 pl-8"

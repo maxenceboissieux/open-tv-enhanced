@@ -1,6 +1,6 @@
-import { useRef, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "@/components/ui/carousel";
+import { Carousel, type CarouselApi, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "@/components/ui/carousel";
 import { useGridNavigation } from "@/hooks/use-grid-navigation";
 
 interface MediaRowProps {
@@ -13,7 +13,18 @@ interface MediaRowProps {
 export function MediaRow({ title, subtitle, seeAllHref, children }: MediaRowProps) {
   const items = Array.isArray(children) ? children : [children];
   const ref = useRef<HTMLElement>(null);
-  useGridNavigation(ref);
+  const [api, setApi] = useState<CarouselApi>();
+  // Embla owns horizontal scrolling: bring the focused slide into view through its API.
+  const scrollToItem = useCallback(
+    (el: HTMLElement) => {
+      const slide = el.closest('[data-slot="carousel-item"]');
+      const slides = Array.from(ref.current?.querySelectorAll('[data-slot="carousel-item"]') ?? []);
+      const index = slide ? slides.indexOf(slide) : -1;
+      if (api && index >= 0 && !api.slidesInView().includes(index)) api.scrollTo(index);
+    },
+    [api],
+  );
+  useGridNavigation(ref, scrollToItem);
   return (
     <section ref={ref} className="group/row px-6 pt-4">
       <div className="mb-2 flex items-baseline gap-2">
@@ -25,7 +36,8 @@ export function MediaRow({ title, subtitle, seeAllHref, children }: MediaRowProp
           </Link>
         )}
       </div>
-      <Carousel opts={{ dragFree: true, align: "start" }} className="-my-2">
+      {/* onKeyDownCapture={undefined} drops the shadcn arrow handler: useGridNavigation is the single owner. */}
+      <Carousel opts={{ dragFree: true, align: "start" }} setApi={setApi} onKeyDownCapture={undefined} className="-my-2">
         <CarouselContent className="-ml-3 py-2">
           {items.map((child, i) => (
             <CarouselItem key={i} className="basis-auto pl-3">

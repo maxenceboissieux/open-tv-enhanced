@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
 import { useShortcuts } from "./use-shortcuts";
 
-function Harness() {
+function Harness({ dialog = false }: { dialog?: boolean }) {
   useShortcuts();
   const l = useLocation();
   return (
@@ -12,14 +12,15 @@ function Harness() {
       <div data-testid="where">{l.pathname + l.search}</div>
       <input id="global-search" aria-label="Rechercher" />
       <input aria-label="other" />
+      {dialog && <div role="dialog" data-state="open" />}
     </>
   );
 }
 
-const setup = (path = "/live") =>
+const setup = (path = "/live", dialog = false) =>
   render(
     <MemoryRouter initialEntries={[path]}>
-      <Harness />
+      <Harness dialog={dialog} />
     </MemoryRouter>,
   );
 
@@ -54,5 +55,17 @@ describe("useShortcuts", () => {
     setup("/my-list?tab=history");
     await userEvent.keyboard("{Control>}w{/Control}");
     expect(screen.getByTestId("where")).toHaveTextContent("/my-list?tab=history&types=0%2C2");
+  });
+
+  it("ignores shortcuts while a modal dialog is open", async () => {
+    setup("/live", true);
+    await userEvent.keyboard("{Control>}d{/Control}");
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/live$/);
+  });
+
+  it("does not bind the type toggles to meta", async () => {
+    setup("/my-list?tab=history");
+    await userEvent.keyboard("{Meta>}w{/Meta}");
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/my-list\?tab=history$/);
   });
 });
