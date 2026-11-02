@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<!-- Maquette du regroupement des versions (2026-11-02), montrée à l'utilisateur. Dégradés à la place des vraies images. -->
+<html><head><meta charset="utf-8"><title>Maquette regroupement des versions</title><style>
+body{background:#000;padding:20px;font-family:Inter,system-ui,sans-serif;color:#f5f5f7}
+.wrap{max-width:728px;margin:auto;display:flex;flex-direction:column;gap:14px}
+.cap{font-size:12px;color:#a1a1aa;margin:0 0 6px}
+.app{background:#0b0b0f;border-radius:10px;padding:16px}
+.grid{display:flex;gap:10px}
+.p{width:96px;flex:0 0 96px}
+.img{height:142px;border-radius:7px;position:relative;overflow:hidden;display:flex;align-items:flex-end;padding:7px;font-size:11px;font-weight:800}
+.img:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.7),transparent 55%)}
+.img b{position:relative;z-index:1}
+.vb{position:absolute;top:6px;right:6px;z-index:1;background:rgba(0,0,0,.7);border:1px solid rgba(255,255,255,.2);border-radius:4px;font-size:9px;padding:1px 5px;font-weight:700}
+.ring{outline:2px solid #fff;outline-offset:1px;transform:scale(1.04)}
+.dlg{display:flex;gap:16px}
+.poster{width:120px;height:178px;flex:0 0 120px;border-radius:8px;background:linear-gradient(160deg,#38bdf8,#1e3a8a)}
+.h{font-size:20px;font-weight:800;letter-spacing:-.5px}
+.meta{font-size:11px;color:#a1a1aa;margin:4px 0 10px}
+.list{display:flex;flex-direction:column;gap:5px;flex:1}
+.row{display:grid;grid-template-columns:72px 62px 1fr auto;align-items:center;gap:8px;background:#16161d;border:1px solid #23232c;border-radius:7px;padding:7px 10px;font-size:11.5px}
+.row.f{border-color:#fff;background:#1f1f29}
+.lang{font-weight:800;font-size:10.5px;padding:2px 6px;border-radius:4px;text-align:center}
+.vf{background:#1d4ed8}.vost{background:#7c3aed}.vo{background:#3f3f46}.multi{background:#0f766e}
+.q{font-weight:700}.k{color:#facc15}
+.tech{color:#a1a1aa;font-size:10.5px}
+.src{color:#71717a;font-size:10px;text-align:right}
+.sk{display:inline-block;width:70px;height:9px;border-radius:3px;background:#2a2a33}
+.more{font-size:10.5px;color:#a1a1aa;padding:4px 2px}
+</style></head><body><div class="wrap">
+<div><p class="cap">1. Grille Séries : une carte par titre, badge du nombre de versions (+ marqueur de la version préférée, ajouté après la maquette)</p>
+<div class="app"><div class="grid">
+<div class="p"><div class="img ring" style="background:linear-gradient(160deg,#38bdf8,#1e3a8a)"><span class="vb">16 versions</span><b>Ted Lasso</b></div></div>
+<div class="p"><div class="img" style="background:linear-gradient(160deg,#f97316,#7c2d12)"><span class="vb">4 versions</span><b>Severance</b></div></div>
+<div class="p"><div class="img" style="background:linear-gradient(160deg,#a3e635,#14532d)"><b>The Bear</b></div></div>
+<div class="p"><div class="img" style="background:linear-gradient(160deg,#c084fc,#3b0764)"><span class="vb">9 versions</span><b>Shōgun</b></div></div>
+<div class="p"><div class="img" style="background:linear-gradient(160deg,#f43f5e,#4c0519)"><span class="vb">2 versions</span><b>Slow Horses</b></div></div>
+</div></div></div>
+<div><p class="cap">2. Clic sur la carte : choix de la version (rien de présélectionné ; la ligne encadrée = focus clavier)</p>
+<div class="app"><div class="dlg">
+<div class="poster"></div>
+<div style="flex:1;min-width:0">
+<div class="h">Ted Lasso</div>
+<div class="meta">2020 · Comédie / Drame · ★ 8.5 · 16 versions</div>
+<div class="list">
+<div class="row"><span class="lang vf">VF</span><span class="q k">4K</span><span class="tech">HEVC · 5.1</span><span class="src">FR · My Canal</span></div>
+<div class="row f"><span class="lang vf">VF</span><span class="q">720p</span><span class="tech">H.264 · stéréo</span><span class="src">FR · Française</span></div>
+<div class="row"><span class="lang vf">VF</span><span class="q">1080p</span><span class="tech">H.264 · 5.1</span><span class="src">FR · Apple TV+</span></div>
+<div class="row"><span class="lang multi">MULTI-ST</span><span class="q">1080p</span><span class="tech">HEVC · 5.1</span><span class="src">Multi · English Multisub</span></div>
+<div class="row"><span class="lang vo">VO</span><span class="q">1080p</span><span class="tech">H.264 · 5.1</span><span class="src">EN · Apple TV+</span></div>
+<div class="row"><span class="lang vost">VOST AR</span><span class="q"><span class="sk"></span></span><span class="tech"><span class="sk"></span></span><span class="src">AR · Séries sous-titrées</span></div>
+<div class="row"><span class="lang vo">ES</span><span class="q"><span class="sk"></span></span><span class="tech"><span class="sk"></span></span><span class="src">ES · Españolas</span></div>
+<div class="more">+ 9 autres versions (IT, DE, PL, IN…) ▾</div>
+</div></div></div></div></div>
+</div></body></html>
