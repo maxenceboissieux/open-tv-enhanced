@@ -111,6 +111,10 @@ export interface Filters {
   season: number | null;
   /** Category prefix code (FR, US…), live/movies/series pages only */
   country?: string | null;
+  /** Movies/series "all" grid: one card per title, versions counted */
+  group_versions?: boolean;
+  /** "VO" or "VF": flags groups holding a version in that language */
+  preferred_version?: string | null;
 }
 
 export interface CountryCount {

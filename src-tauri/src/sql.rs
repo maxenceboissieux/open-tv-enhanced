@@ -512,24 +512,128 @@ pub fn search(filters: Filters) -> Result<Vec<Channel>> {
     if filters.series_id.is_some() && filters.season.is_none() {
         return search_series(filters);
     }
-    let sql = get_conn()?;
+    let conn = get_conn()?;
+    search_on(&conn, filters)
+}
+
+/// Channel listing (the `search` cases that read `channels` directly), one row per channel or,
+/// with `group_versions`, one row per title
+fn search_on(conn: &rusqlite::Connection, filters: Filters) -> Result<Vec<Channel>> {
     let offset: u16 = filters.page as u16 * PAGE_SIZE as u16 - PAGE_SIZE as u16;
     let media_types = match filters.series_id.is_some() {
         true => vec![1],
-        false => filters.media_types.clone().unwrap(),
+        false => filters.media_types.clone().context("no media types")?,
     };
-    let query = filters.query.unwrap_or("".to_string());
+    let (conditions, mut params) = channel_conditions(conn, &filters, &media_types)?;
+    let order = match filters.sort {
+        sort_type::ALPHABETICAL_DESC => "DESC",
+        _ => "ASC",
+    };
+    if groups_versions(&filters, &media_types) {
+        return search_grouped(conn, &filters, conditions, params, order, offset);
+    }
+    let mut sql_query = format!("SELECT * FROM channels\nWHERE {conditions}");
+    if filters.view_type == view_type::HISTORY {
+        sql_query += "\nORDER BY last_watched DESC";
+    } else if filters.season.is_some() {
+        sql_query += &format!("\nORDER BY episode_num {0}, name {0}", order)
+    } else if filters.sort != sort_type::PROVIDER {
+        sql_query += &format!("\nORDER BY name {}", order);
+    }
+    sql_query += "\nLIMIT ?, ?";
+    params.push(Box::new(offset));
+    params.push(Box::new(PAGE_SIZE));
+    let channels: Vec<Channel> = conn
+        .prepare(&sql_query)?
+        .query_map(params_from_iter(params), row_to_channel)?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(channels)
+}
+
+/// Versions are grouped on the movies/series "all" grid only
+fn groups_versions(filters: &Filters, media_types: &[u8]) -> bool {
+    filters.group_versions
+        && filters.view_type == view_type::ALL
+        && filters.series_id.is_none()
+        && !media_types.is_empty()
+        && media_types
+            .iter()
+            .all(|t| *t == media_type::MOVIE || *t == media_type::SERIE)
+}
+
+/// One row per title: versions sharing source, type and tmdb id merge, the others stay alone.
+/// Filters apply before grouping; sort and pagination apply to groups. The row shown is the
+/// group's first version in provider order.
+fn search_grouped(
+    conn: &rusqlite::Connection,
+    filters: &Filters,
+    conditions: String,
+    mut params: Vec<Box<dyn rusqlite::ToSql>>,
+    order: &str,
+    offset: u16,
+) -> Result<Vec<Channel>> {
+    let labels = versions::preferred_labels(filters.preferred_version.as_deref().unwrap_or(""));
+    let preferred = match labels.is_empty() {
+        true => "0".to_string(),
+        false => format!("lang IN ({})", generate_placeholders(labels.len())),
+    };
+    // the label placeholders come first in the query text
+    params.splice(0..0, labels.iter().map(|l| Box::new(*l) as Box<dyn rusqlite::ToSql>));
+    let order_by = match filters.sort {
+        sort_type::PROVIDER => "g.first_id".to_string(),
+        _ => format!("COALESCE(c.title, c.name) {order}, g.first_id"),
+    };
+    let sql_query = format!(
+        r#"
+        WITH g AS (
+          SELECT MIN(id) AS first_id,
+                 COUNT(*) AS versions,
+                 MAX(favorite) AS any_favorite,
+                 MAX(CASE WHEN {preferred} THEN 1 ELSE 0 END) AS has_preferred
+          FROM channels
+          WHERE {conditions}
+          GROUP BY source_id, media_type, CASE WHEN tmdb > 0 THEN tmdb ELSE -id END
+        )
+        SELECT c.*, g.versions, g.any_favorite, g.has_preferred
+        FROM g JOIN channels c ON c.id = g.first_id
+        ORDER BY {order_by}
+        LIMIT ?, ?"#
+    );
+    params.push(Box::new(offset));
+    params.push(Box::new(PAGE_SIZE));
+    let channels: Vec<Channel> = conn
+        .prepare(&sql_query)?
+        .query_map(params_from_iter(params), grouped_row_to_channel)?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(channels)
+}
+
+fn grouped_row_to_channel(row: &Row) -> std::result::Result<Channel, rusqlite::Error> {
+    Ok(Channel {
+        favorite: row.get("any_favorite")?,
+        versions: Some(row.get("versions")?),
+        has_preferred: Some(row.get("has_preferred")?),
+        ..row_to_channel(row)?
+    })
+}
+
+/// WHERE clause (without the keyword) and its parameters for the channels `search` lists:
+/// text or keywords, sources, types, visible with a url, then view, series/category/country
+/// and season. Shared with the versions of a grouped title so both see the same rows.
+fn channel_conditions(
+    conn: &rusqlite::Connection,
+    filters: &Filters,
+    media_types: &[u8],
+) -> Result<(String, Vec<Box<dyn rusqlite::ToSql>>)> {
+    let query = filters.query.as_deref().unwrap_or("");
     let keywords: Vec<String> = match filters.use_keywords {
-        true => query
-            .split(" ")
-            .map(|f| format!("%{f}%").to_string())
-            .collect(),
+        true => query.split(" ").map(|f| format!("%{f}%")).collect(),
         false => vec![format!("%{query}%")],
     };
     let mut sql_query = format!(
-        r#"
-        SELECT * FROM CHANNELS
-        WHERE ({})
+        r#"({})
         AND media_type IN ({})
         AND source_id IN ({})
         AND url IS NOT NULL
@@ -538,65 +642,38 @@ pub fn search(filters: Filters) -> Result<Vec<Channel>> {
         generate_placeholders(media_types.len()),
         generate_placeholders(filters.source_ids.len()),
     );
-    let mut baked_params = 2;
+    let mut params: Vec<Box<dyn rusqlite::ToSql>> = Vec::with_capacity(
+        3 + media_types.len() + filters.source_ids.len() + keywords.len(),
+    );
+    params.extend(keywords.into_iter().map(|k| Box::new(k) as Box<dyn rusqlite::ToSql>));
+    params.extend(media_types.iter().map(|t| Box::new(*t) as Box<dyn rusqlite::ToSql>));
+    params.extend(filters.source_ids.iter().map(|s| Box::new(*s) as Box<dyn rusqlite::ToSql>));
     if filters.view_type == view_type::FAVORITES && filters.series_id.is_none() {
         sql_query += "\nAND favorite = 1";
     }
-
-    if filters.series_id.is_some() {
-        sql_query += &format!("\nAND series_id = ?");
-        baked_params += 1;
-    } else if filters.group_id.is_some() {
-        sql_query += &format!("\nAND group_id = ?");
-        baked_params += 1;
+    if let Some(series_id) = filters.series_id {
+        sql_query += "\nAND series_id = ?";
+        params.push(Box::new(series_id));
+    } else if let Some(group_id) = filters.group_id {
+        sql_query += "\nAND group_id = ?";
+        params.push(Box::new(group_id));
     } else {
         sql_query += &country::sql_filter(
-            &sql,
+            conn,
             &filters.source_ids,
-            &media_types,
+            media_types,
             filters.country.as_deref(),
             "group_id",
         )?;
     }
-    if filters.season.is_some() {
-        sql_query += &format!("\nAND season_id = ?");
-        baked_params += 1;
+    if let Some(season) = filters.season {
+        sql_query += "\nAND season_id = ?";
+        params.push(Box::new(season));
     }
-    let order = match filters.sort {
-        sort_type::ALPHABETICAL_DESC => "DESC",
-        _ => "ASC",
-    };
     if filters.view_type == view_type::HISTORY {
         sql_query += "\nAND last_watched IS NOT NULL";
-        sql_query += "\nORDER BY last_watched DESC";
-    } else if filters.season.is_some() {
-        sql_query += &format!("\nORDER BY episode_num {0}, name {0}", order)
-    } else if filters.sort != sort_type::PROVIDER {
-        sql_query += &format!("\nORDER BY name {}", order);
     }
-    sql_query += "\nLIMIT ?, ?";
-    let mut params: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(
-        baked_params + media_types.len() + filters.source_ids.len() + keywords.len(),
-    );
-    params.extend(to_to_sql(&keywords));
-    params.extend(to_to_sql(&media_types));
-    params.extend(to_to_sql(&filters.source_ids));
-    if let Some(ref series_id) = filters.series_id {
-        params.push(series_id);
-    } else if let Some(ref group) = filters.group_id {
-        params.push(group);
-    }
-    if let Some(ref season) = filters.season {
-        params.push(season);
-    }
-    params.push(&offset);
-    params.push(&PAGE_SIZE);
-    let channels: Vec<Channel> = sql
-        .prepare(&sql_query)?
-        .query_map(params_from_iter(params), row_to_channel)?
-        .filter_map(Result::ok)
-        .collect();
-    Ok(channels)
+    Ok((sql_query, params))
 }
 
 fn search_series(filters: Filters) -> Result<Vec<Channel>> {
@@ -2138,5 +2215,151 @@ mod tests {
         assert_eq!(logo_of(&conn, 2), None);
         assert_eq!(logo_of(&conn, 3), None);
         assert_eq!(logo_of(&conn, 4), Some("u/movie".to_string()));
+    }
+
+    fn grouping_db() -> Connection {
+        let conn = mem_db();
+        conn.execute_batch(
+            "INSERT INTO sources (id, name, source_type) VALUES (1, 's', 1);
+             INSERT INTO groups (id, name, source_id, media_type) VALUES (1, '|FR| A', 1, 2), (2, '|EN| B', 1, 2);",
+        )
+        .unwrap();
+        let rows: [(&str, i64, Option<i64>, Option<&str>, u8, u8); 7] = [
+            ("Ted Lasso_fr", 1, Some(97546), Some("VF"), 0, 0),
+            ("Ted Lasso-fr", 1, Some(97546), Some("VF"), 0, 0),
+            ("Ted Lasso_eng", 2, Some(97546), Some("VO EN"), 0, 0),
+            ("Solo A", 1, None, None, 0, 0),
+            ("Solo B", 1, None, None, 0, 0),
+            ("Dune_fr", 1, Some(1), Some("VF"), 1, 0),
+            ("Dune_eng", 2, Some(1), Some("VO EN"), 0, 1),
+        ];
+        for (i, (name, group, tmdb, lang, favorite, hidden)) in rows.into_iter().enumerate() {
+            let title = name.split(['_', '-']).next().unwrap();
+            conn.execute(
+                "INSERT INTO channels (name, url, media_type, source_id, group_id, tmdb, title, lang, favorite, hidden)
+                 VALUES (?1, ?2, 2, 1, ?3, ?4, ?5, ?6, ?7, ?8)",
+                rusqlite::params![name, format!("http://x/{i}"), group, tmdb, title, lang, favorite, hidden],
+            )
+            .unwrap();
+        }
+        conn
+    }
+
+    fn series_filters() -> Filters {
+        Filters {
+            source_ids: vec![1],
+            media_types: Some(vec![media_type::SERIE]),
+            view_type: view_type::ALL,
+            page: 1,
+            sort: sort_type::ALPHABETICAL_ASC,
+            group_versions: true,
+            ..Default::default()
+        }
+    }
+
+    fn find<'a>(rows: &'a [Channel], name: &str) -> &'a Channel {
+        rows.iter()
+            .find(|c| c.name.starts_with(name))
+            .unwrap_or_else(|| panic!("{name} missing"))
+    }
+
+    #[test]
+    fn grouped_search_merges_by_tmdb() {
+        let conn = grouping_db();
+        let rows = search_on(&conn, series_filters()).unwrap();
+        assert_eq!(rows.len(), 4);
+        assert_eq!(find(&rows, "Ted Lasso").versions, Some(3));
+        let dune = find(&rows, "Dune");
+        assert_eq!(dune.versions, Some(1));
+        assert!(dune.favorite);
+        assert_eq!(find(&rows, "Solo A").versions, Some(1));
+        assert_eq!(find(&rows, "Solo B").versions, Some(1));
+        let titles: Vec<_> = rows.iter().map(|c| c.title.clone().unwrap()).collect();
+        assert_eq!(titles, ["Dune", "Solo A", "Solo B", "Ted Lasso"]);
+    }
+
+    #[test]
+    fn grouped_search_without_flag_is_unchanged() {
+        let conn = grouping_db();
+        let rows = search_on(&conn, Filters { group_versions: false, ..series_filters() }).unwrap();
+        assert_eq!(rows.len(), 6);
+        assert!(rows.iter().all(|c| c.versions.is_none() && c.has_preferred.is_none()));
+    }
+
+    #[test]
+    fn grouped_search_respects_country() {
+        let conn = grouping_db();
+        let rows =
+            search_on(&conn, Filters { country: Some("FR".into()), ..series_filters() }).unwrap();
+        assert_eq!(find(&rows, "Ted Lasso").versions, Some(2));
+    }
+
+    #[test]
+    fn grouped_search_preferred_flag() {
+        let conn = grouping_db();
+        let flags = |preferred: Option<&str>| {
+            let rows = search_on(
+                &conn,
+                Filters { preferred_version: preferred.map(String::from), ..series_filters() },
+            )
+            .unwrap();
+            (find(&rows, "Ted Lasso").has_preferred, find(&rows, "Dune").has_preferred)
+        };
+        assert_eq!(flags(Some("VO")), (Some(true), Some(false)));
+        assert_eq!(flags(Some("VF")), (Some(true), Some(true)));
+        assert_eq!(flags(None), (Some(false), Some(false)));
+    }
+
+    #[test]
+    fn grouped_search_paginates_groups() {
+        let conn = mem_db();
+        conn.execute("INSERT INTO sources (id, name, source_type) VALUES (1, 's', 1)", []).unwrap();
+        for i in 0..40 {
+            for lang in ["fr", "eng"] {
+                conn.execute(
+                    "INSERT INTO channels (name, url, media_type, source_id, tmdb, title, favorite)
+                     VALUES (?1, ?2, 2, 1, ?3, ?4, 0)",
+                    rusqlite::params![
+                        format!("Show {i:02}_{lang}"),
+                        format!("http://x/{i}/{lang}"),
+                        1000 + i,
+                        format!("Show {i:02}")
+                    ],
+                )
+                .unwrap();
+            }
+        }
+        for sort in [sort_type::ALPHABETICAL_ASC, sort_type::PROVIDER] {
+            let page1 = search_on(&conn, Filters { sort, ..series_filters() }).unwrap();
+            let page2 = search_on(&conn, Filters { sort, page: 2, ..series_filters() }).unwrap();
+            assert_eq!(page1.len(), 36);
+            assert_eq!(page2.len(), 4);
+            let all: Vec<_> = page1.iter().chain(&page2).collect();
+            assert!(all.iter().all(|c| c.versions == Some(2)));
+            let titles: std::collections::HashSet<_> =
+                all.iter().map(|c| c.title.clone().unwrap()).collect();
+            assert_eq!(titles.len(), 40);
+        }
+    }
+
+    #[test]
+    fn grouped_search_null_tmdb_never_merges() {
+        let conn = mem_db();
+        conn.execute("INSERT INTO sources (id, name, source_type) VALUES (1, 's', 1)", []).unwrap();
+        for url in ["http://x/1", "http://x/2"] {
+            conn.execute(
+                "INSERT INTO channels (name, url, media_type, source_id, title, favorite)
+                 VALUES ('Same', ?1, 1, 1, 'Same', 0)",
+                [url],
+            )
+            .unwrap();
+        }
+        let rows = search_on(
+            &conn,
+            Filters { media_types: Some(vec![media_type::MOVIE]), ..series_filters() },
+        )
+        .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|c| c.versions == Some(1)));
     }
 }

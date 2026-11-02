@@ -109,7 +109,7 @@ pub struct Settings {
     pub enable_gpu: Option<bool>,
 }
 
-#[derive(Clone, PartialEq, Debug, Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Debug, Deserialize, Serialize, Default)]
 pub struct Filters {
     pub query: Option<String>,
     pub source_ids: Vec<i64>,
@@ -124,6 +124,12 @@ pub struct Filters {
     /// Category prefix code (see `country`), live/movies/series pages only
     #[serde(default)]
     pub country: Option<String>,
+    /// Movies/series "all" grid: one card per title (same tmdb id), versions counted
+    #[serde(default)]
+    pub group_versions: bool,
+    /// "VO" or "VF": flags groups holding a version in that language
+    #[serde(default)]
+    pub preferred_version: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug, Deserialize, Serialize, Default)]
