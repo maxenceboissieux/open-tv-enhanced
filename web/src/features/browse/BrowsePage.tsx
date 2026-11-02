@@ -1,0 +1,191 @@
+import { useCallback, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useLocation, useParams, useSearchParams } from "react-router";
+import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
+import { api } from "@/api/commands";
+import { MediaType, SortType, ViewType } from "@/api/types";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useSearch } from "@/hooks/use-search";
+import { reportError } from "@/lib/errors";
+import { useAppStore } from "@/store/app-store";
+import { Breadcrumbs } from "./Breadcrumbs";
+import { BrowseToolbar } from "./BrowseToolbar";
+import { MediaGrid } from "./MediaGrid";
+import { ALL_TYPES, buildFilters, type BrowseKind, type BrowseRoute, type MyListTab } from "./filters";
+
+const TITLES: Partial<Record<BrowseKind, string>> = {
+  live: "TV en direct",
+  movies: "Films",
+  series: "Séries",
+  myList: "Ma liste",
+};
+
+const EMPTY: Record<MyListTab, string> = {
+  favorites: "Aucun favori pour l'instant",
+  history: "Aucun historique",
+  hidden: "Aucun élément masqué",
+};
+
+const TABS: MyListTab[] = ["favorites", "history", "hidden"];
+const TAB_LABELS: Record<MyListTab, string> = { favorites: "Favoris", history: "Historique", hidden: "Masqués" };
+
+function parseTypes(raw: string | null): MediaType[] | undefined {
+  if (!raw) return undefined;
+  const list = raw
+    .split(",")
+    .map(Number)
+    .filter((n) => n === 0 || n === 1 || n === 2);
+  return list.length > 0 ? (list as MediaType[]) : undefined;
+}
+
+const num = (v: string | undefined) => (v === undefined ? undefined : Number(v));
+
+export function BrowsePage({ kind }: { kind: BrowseKind }) {
+  const { pathname } = useLocation();
+  return <BrowseView key={pathname} kind={kind} />;
+}
+
+function BrowseView({ kind }: { kind: BrowseKind }) {
+  const params = useParams();
+  const [sp, setSp] = useSearchParams();
+  const queryClient = useQueryClient();
+  const enabledSourceIds = useAppStore(useShallow((s) => s.enabledSourceIds()));
+  const defaultSort = useAppStore((s) => s.settings?.default_sort);
+  const [sort, setSort] = useState<SortType>((defaultSort ?? 0) as SortType);
+  const [useKeywords, setUseKeywords] = useState(false);
+  const [localQuery, setLocalQuery] = useState("");
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  const tab = TABS.includes(sp.get("tab") as MyListTab) ? (sp.get("tab") as MyListTab) : "favorites";
+  const view = sp.get("view") === "categories" ? "categories" : "all";
+  const types = parseTypes(sp.get("types")) ?? ALL_TYPES;
+  const name = sp.get("name") ?? "";
+
+  const route: BrowseRoute = {
+    kind,
+    tab,
+    view,
+    types: parseTypes(sp.get("types")),
+    groupId: num(params.groupId),
+    sourceId: num(params.sourceId),
+    seriesId: num(params.seriesId),
+    seasonId: num(params.seasonId),
+    query: kind === "search" ? (sp.get("q") ?? "") : localQuery,
+  };
+
+  const filters = useMemo(
+    () => buildFilters(route, { enabledSourceIds, sort, useKeywords }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [kind, tab, view, sp.get("types"), sp.get("q"), params.groupId, params.sourceId, params.seriesId, params.seasonId, localQuery, enabledSourceIds, sort, useKeywords],
+  );
+
+  const search = useSearch(filters);
+  const items = useMemo(() => search.data?.pages.flat() ?? [], [search.data]);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = search;
+  const loadMore = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const setParam = (key: string, value: string | null, replace = true) =>
+    setSp(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value == null) next.delete(key);
+        else next.set(key, value);
+        return next;
+      },
+      { replace },
+    );
+
+  const q = sp.get("q") ?? "";
+  const title =
+    kind === "search" ? `Recherche « ${q} »` : (TITLES[kind] ?? (name || "Parcourir"));
+  const parent =
+    kind === "category" ? "Catégories" : kind === "series-seasons" || kind === "season" ? "Séries" : undefined;
+  const emptyMessage = kind === "myList" ? EMPTY[tab] : "Aucun résultat";
+
+  const clearHistory = async () => {
+    setConfirmClear(false);
+    try {
+      await api.clearHistory();
+      await queryClient.invalidateQueries({ queryKey: ["search"] });
+      await queryClient.invalidateQueries({ queryKey: ["home"] });
+      toast.success("Historique vidé");
+    } catch (e) {
+      reportError(e, "Impossible de vider l'historique");
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-5 px-6 py-6">
+      <Breadcrumbs title={title} parent={parent} showBack={parent !== undefined || kind === "search"} />
+      {kind === "myList" && (
+        <div className="flex items-center justify-between gap-3">
+          <Tabs value={tab} onValueChange={(v) => setParam("tab", v)}>
+            <TabsList>
+              {TABS.map((t) => (
+                <TabsTrigger key={t} value={t}>
+                  {TAB_LABELS[t]}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          {tab === "history" && items.length > 0 && (
+            <Button variant="outline" size="sm" onClick={() => setConfirmClear(true)}>
+              Vider l'historique
+            </Button>
+          )}
+        </div>
+      )}
+      <BrowseToolbar
+        kind={kind}
+        filters={filters}
+        count={items.length}
+        query={localQuery}
+        onQueryChange={setLocalQuery}
+        sort={sort}
+        onSortChange={setSort}
+        useKeywords={useKeywords}
+        onKeywordsChange={setUseKeywords}
+        view={view}
+        onViewChange={(v) => setParam("view", v === "all" ? null : v)}
+        types={types}
+        onTypesChange={(t) => setParam("types", t.join(","))}
+      />
+      <MediaGrid
+        route={route}
+        viewType={filters.view_type as ViewType}
+        items={items}
+        isLoading={search.isPending}
+        hasNextPage={hasNextPage}
+        isFetchingNextPage={isFetchingNextPage}
+        onLoadMore={loadMore}
+        emptyMessage={emptyMessage}
+      />
+      <AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Vider l'historique ?</AlertDialogTitle>
+            <AlertDialogDescription>Tout l'historique de lecture sera supprimé.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annuler</AlertDialogCancel>
+            <AlertDialogAction onClick={clearHistory}>Vider</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

@@ -110,9 +110,9 @@ describe("useStartup", () => {
 
   it("does not redirect when the user already navigated away", async () => {
     mockBackend({ sources: [source], settings: { default_view: 1 } });
-    const router = mount("/live");
+    const router = mount("/settings");
     await screen.findByText("Nouveautés — v0.0.0");
-    expect(router.state.location.pathname).toBe("/live");
+    expect(router.state.location.pathname).toBe("/settings");
   });
 
   it("navigates to my list when default_view is 1", async () => {
