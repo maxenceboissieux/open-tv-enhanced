@@ -239,6 +239,33 @@ describe("BrowsePage", () => {
     expect(calls("get_episodes")).toHaveLength(0);
   });
 
+  it("arrow keys in the picker never move focus in the grid behind", async () => {
+    const other: Channel = { ...serie, id: 20, name: "Autre série" };
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "search") return [grouped, other];
+      if (cmd === "get_versions") return groupedVersions;
+      if (cmd === "get_version_info") return new Promise(() => {});
+      return undefined;
+    });
+    twoSources();
+    renderAt("/series");
+    const card = await screen.findByRole("button", { name: "Ted Lasso" });
+    const otherCard = screen.getByRole("button", { name: "Autre série" });
+    fireEvent.click(card);
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(screen.getAllByTestId("version-row")).toHaveLength(3));
+    // The dialog traps focus, so watch the grid's own attempts to move it
+    const gridFocus = [vi.spyOn(card, "focus"), vi.spyOn(otherCard, "focus")];
+    for (const row of screen.getAllByTestId("version-row")) {
+      for (const key of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]) {
+        row.focus();
+        fireEvent.keyDown(row, { key });
+        expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      }
+    }
+    for (const spy of gridFocus) expect(spy).not.toHaveBeenCalled();
+  });
+
   it("hide all versions removes the card", async () => {
     let hidden = false;
     vi.mocked(invoke).mockImplementation(async (cmd: string) => {
