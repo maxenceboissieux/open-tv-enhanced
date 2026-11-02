@@ -3000,6 +3000,7 @@ dependencies = [
  "serde_json",
  "shell-words",
  "simplelog",
+ "strsim",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",

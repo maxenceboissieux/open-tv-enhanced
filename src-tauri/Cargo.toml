@@ -23,6 +23,7 @@ rusqlite = { version = "0.32.1", features = ["bundled"] }
 serde = { version = "1.0.228", features = ["derive"] }
 tauri = { version = "2.9.3", features = [] }
 anyhow = { version = "1.0.100" }
+strsim = "0.11"
 regex = { version = "1.12.2", features = ["std"] }
 directories = "6.0.0"
 reqwest = { version = "0.12.24", features = ["json"] }
