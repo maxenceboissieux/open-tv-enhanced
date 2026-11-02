@@ -46,6 +46,10 @@ fn get_and_create_sqlite_db_path() -> String {
 
 fn create_structure() -> Result<()> {
     let sql = get_conn()?;
+    create_structure_on(&sql)
+}
+
+fn create_structure_on(sql: &rusqlite::Connection) -> Result<()> {
     sql.execute_batch(
         r#"
 CREATE TABLE "sources" (
@@ -129,7 +133,12 @@ pub fn create_or_initialize_db() -> Result<()> {
 
 fn apply_migrations() -> Result<()> {
     let mut sql = get_conn()?;
-    let migrations = Migrations::new(vec![
+    migrations().to_latest(&mut sql)?;
+    Ok(())
+}
+
+fn migrations() -> Migrations<'static> {
+    Migrations::new(vec![
         M::up(
             r#"
                 DROP INDEX IF EXISTS channels_unique;
@@ -241,9 +250,8 @@ fn apply_migrations() -> Result<()> {
               OR channel_id NOT IN (SELECT id FROM channels);
             "#,
         ),
-    ]);
-    migrations.to_latest(&mut sql)?;
-    Ok(())
+        M::up("ALTER TABLE channels ADD COLUMN logo varchar(500);"),
+    ])
 }
 
 pub fn drop_db() -> Result<()> {
@@ -306,8 +314,8 @@ pub fn insert_season(tx: &Transaction, season: Season) -> Result<i64> {
 pub fn insert_channel(tx: &Transaction, channel: Channel) -> Result<()> {
     tx.execute(
         r#"
-INSERT INTO channels (name, group_id, image, url, source_id, media_type, series_id, favorite, stream_id, tv_archive, season_id, episode_num)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO channels (name, group_id, image, url, source_id, media_type, series_id, favorite, stream_id, tv_archive, season_id, episode_num, logo)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (name, source_id, url, series_id, season_id)
 DO UPDATE SET
     url = excluded.url,
@@ -316,7 +324,8 @@ DO UPDATE SET
     image = excluded.image,
     series_id = excluded.series_id,
     tv_archive = excluded.tv_archive,
-    season_id = excluded.season_id;
+    season_id = excluded.season_id,
+    logo = excluded.logo;
 "#,
         params![
             channel.name,
@@ -330,7 +339,8 @@ DO UPDATE SET
             channel.stream_id,
             channel.tv_archive,
             channel.season_id,
-            channel.episode_num
+            channel.episode_num,
+            channel.logo
         ],
     )?;
     Ok(())
@@ -609,6 +619,7 @@ fn season_row_to_channel(row: &Row) -> std::result::Result<Channel, rusqlite::Er
         url: None,
         episode_num: None,
         hidden: Some(false),
+        logo: None,
     })
 }
 
@@ -846,14 +857,14 @@ fn search_hidden(filters: Filters) -> Result<Vec<Channel>> {
 
     let sql_query = format!(
         r#"
-        SELECT id, image, name, series_id, source_id, stream_id, tv_archive, url, episode_num, hidden, media_type, NULL as group_id, NULL as season_id, favorite
+        SELECT id, image, name, series_id, source_id, stream_id, tv_archive, url, episode_num, hidden, media_type, NULL as group_id, NULL as season_id, favorite, logo
         FROM channels
         WHERE ({})
         AND media_type IN ({})
         AND source_id IN ({})
         AND hidden = 1
         UNION ALL
-        SELECT id, image, name, NULL as series_id, source_id, NULL as stream_id, NULL as tv_archive, NULL as url, NULL as episode_num, hidden, 3 as media_type, NULL as group_id, NULL as season_id, 0 as favorite
+        SELECT id, image, name, NULL as series_id, source_id, NULL as stream_id, NULL as tv_archive, NULL as url, NULL as episode_num, hidden, 3 as media_type, NULL as group_id, NULL as season_id, 0 as favorite, NULL as logo
         FROM groups
         WHERE ({})
         AND source_id IN ({})
@@ -999,6 +1010,7 @@ fn row_to_group(row: &Row) -> std::result::Result<Channel, rusqlite::Error> {
         season_id: None,
         episode_num: None,
         hidden: row.get("hidden")?,
+        logo: None,
     };
     Ok(channel)
 }
@@ -1020,6 +1032,7 @@ fn row_to_channel(row: &Row) -> std::result::Result<Channel, rusqlite::Error> {
         tv_archive: row.get("tv_archive")?,
         season_id: row.get("season_id")?,
         hidden: row.get("hidden")?,
+        logo: row.get("logo")?,
     };
     Ok(channel)
 }
@@ -1544,6 +1557,7 @@ fn row_to_custom_channel(row: &Row) -> Result<CustomChannel, rusqlite::Error> {
             season_id: None,
             episode_num: None,
             hidden: Some(false),
+            logo: None,
         },
         headers: Some(ChannelHttpHeaders {
             http_origin: row.get("http_origin")?,
@@ -1845,4 +1859,26 @@ pub fn update_source_last_updated(source_id: i64) -> Result<()> {
         params![chrono::Utc::now().timestamp(), source_id],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Connection;
+
+    #[test]
+    fn logo_migration_adds_and_roundtrips_column() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_structure_on(&conn).unwrap();
+        migrations().to_latest(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO channels (name, url, media_type, logo) VALUES ('TF1', 'http://x', 0, 'u/tf1')",
+            [],
+        )
+        .unwrap();
+        let logo: Option<String> = conn
+            .query_row("SELECT logo FROM channels WHERE name = 'TF1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(logo, Some("u/tf1".to_string()));
+    }
 }

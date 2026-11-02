@@ -33,6 +33,8 @@ pub struct Channel {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub episode_num: Option<i64>,
     pub hidden: Option<bool>,
+    #[serde(default)]
+    pub logo: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug, Deserialize, Serialize, Default)]

@@ -273,6 +273,17 @@ impl LogoIndex {
     }
 }
 
+/// Sets `channel.logo` for live channels: matched URL, or `""` when the index has no match.
+/// Other media types and a missing index leave the channel untouched.
+pub fn assign_logo(channel: &mut crate::types::Channel, index: Option<&LogoIndex>) {
+    if channel.media_type != crate::media_type::LIVESTREAM {
+        return;
+    }
+    if let Some(index) = index {
+        channel.logo = Some(index.find(&channel.name).unwrap_or_default());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,6 +334,58 @@ mod tests {
             logo("TF1Old.fr", None, "u/tf1old"),
         ];
         LogoIndex::build(channels, logos)
+    }
+
+    fn live(name: &str, media_type: u8) -> crate::types::Channel {
+        crate::types::Channel {
+            id: None,
+            name: name.into(),
+            url: None,
+            group: None,
+            image: None,
+            media_type,
+            source_id: None,
+            series_id: None,
+            group_id: None,
+            favorite: false,
+            stream_id: None,
+            tv_archive: None,
+            season_id: None,
+            episode_num: None,
+            hidden: None,
+            logo: None,
+        }
+    }
+
+    #[test]
+    fn assign_logo_live_match() {
+        let idx = fixture();
+        let mut c = live("TF1", 0);
+        assign_logo(&mut c, Some(&idx));
+        assert_eq!(c.logo, Some("u/tf1".to_string()));
+    }
+
+    #[test]
+    fn assign_logo_live_no_match_is_empty_string() {
+        let idx = fixture();
+        let mut c = live("Zzzzqqq Unknown Channel", 0);
+        assign_logo(&mut c, Some(&idx));
+        assert_eq!(c.logo, Some(String::new()));
+    }
+
+    #[test]
+    fn assign_logo_ignores_non_live() {
+        let idx = fixture();
+        let mut c = live("TF1", 1);
+        assign_logo(&mut c, Some(&idx));
+        assert_eq!(c.logo, None);
+    }
+
+    #[test]
+    fn assign_logo_without_index_is_none() {
+        let mut c = live("TF1", 0);
+        assign_logo(&mut c, None);
+        assert_eq!(c.logo, None);
     }
 
     #[test]

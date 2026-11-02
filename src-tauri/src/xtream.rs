@@ -1,4 +1,5 @@
 use crate::log;
+use crate::logos::{LogoIndex, assign_logo};
 use crate::media_type;
 use crate::source_type;
 use crate::sql;
@@ -158,6 +159,9 @@ pub async fn get_xtream(mut source: Source, wipe: bool) -> Result<()> {
             &user_agent
         ),
     );
+    // Fetched before the import transaction so no write lock is held during a network wait
+    let index = crate::logo_catalog::get_index().await;
+    let index = index.as_deref();
     let mut sql = sql::get_conn()?;
     let tx = sql.transaction()?;
     let mut channel_preserve: Vec<ChannelPreserve> = Vec::new();
@@ -169,13 +173,13 @@ pub async fn get_xtream(mut source: Source, wipe: bool) -> Result<()> {
         source.id = Some(sql::create_or_find_source_by_name(&tx, &source)?);
     }
     let mut fail_count = 0;
-    live.and_then(|live| process_xtream(&tx, live, live_cats?, &source, media_type::LIVESTREAM))
+    live.and_then(|live| process_xtream(&tx, live, live_cats?, &source, media_type::LIVESTREAM, index))
         .unwrap_or_else(|e| {
             log::log(format!("{:?}", e.context("Failed to process live")));
             fail_count += 1;
         });
     vods.and_then(|vods: Vec<XtreamStream>| {
-        process_xtream(&tx, vods, vods_cats?, &source, media_type::MOVIE)
+        process_xtream(&tx, vods, vods_cats?, &source, media_type::MOVIE, index)
     })
     .unwrap_or_else(|e| {
         log::log(format!("{:?}", e.context("Failed to process vods")));
@@ -183,7 +187,7 @@ pub async fn get_xtream(mut source: Source, wipe: bool) -> Result<()> {
     });
     series
         .and_then(|series: Vec<XtreamStream>| {
-            process_xtream(&tx, series, series_cats?, &source, media_type::SERIE)
+            process_xtream(&tx, series, series_cats?, &source, media_type::SERIE, index)
         })
         .unwrap_or_else(|e| {
             log::log(format!("{:?}", e.context("Failed to process series")));
@@ -224,6 +228,7 @@ fn process_xtream(
     cats: Vec<XtreamCategory>,
     source: &Source,
     stream_type: u8,
+    index: Option<&LogoIndex>,
 ) -> Result<()> {
     let cats: HashMap<String, String> = cats
         .into_iter()
@@ -237,6 +242,7 @@ fn process_xtream(
         let category_name = get_cat_name(&cats, get_serde_json_string(&live.category_id));
         convert_xtream_live_to_channel(live, &source, stream_type.clone(), category_name)
             .and_then(|mut channel| {
+                assign_logo(&mut channel, index);
                 sql::set_channel_group_id(
                     &mut groups,
                     &mut channel,
@@ -294,6 +300,7 @@ fn convert_xtream_live_to_channel(
         season_id: None,
         episode_num: None,
         hidden: Some(false),
+        logo: None,
     })
 }
 
@@ -518,6 +525,7 @@ fn episode_to_channel(
         favorite: false,
         tv_archive: None,
         hidden: Some(false),
+        logo: None,
     })
 }
 

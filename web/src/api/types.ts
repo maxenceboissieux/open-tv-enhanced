@@ -55,6 +55,7 @@ export interface Channel {
   season_id?: number | null;
   episode_num?: number | null;
   hidden: boolean | null;
+  logo?: string | null;
 }
 
 export interface Source {

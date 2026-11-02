@@ -12,6 +12,7 @@ use regex::{Captures, Regex};
 use rusqlite::Transaction;
 use types::{Channel, Source};
 
+use crate::logos::{LogoIndex, assign_logo};
 use crate::types::ChannelPreserve;
 use crate::{
     log, media_type,
@@ -38,7 +39,7 @@ static HTTP_REFERRER_REGEX: LazyLock<Regex> =
 static HTTP_USER_AGENT_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"http-user-agent=(?P<user_agent>.+)"#).unwrap());
 
-struct M3UProcessing {
+struct M3UProcessing<'a> {
     channel_line: Option<String>,
     channel_headers: Option<ChannelHttpHeaders>,
     channel_headers_set: bool,
@@ -48,14 +49,20 @@ struct M3UProcessing {
     use_tvg_id: Option<bool>,
     line_count: usize,
     channel_count: usize,
+    logo_index: Option<&'a LogoIndex>,
 }
 
-pub fn read_m3u8(source: Source, wipe: bool) -> Result<()> {
+pub fn read_m3u8(source: Source, wipe: bool, index: Option<&LogoIndex>) -> Result<()> {
     let path = source.url.clone().context("no file path found")?;
-    read_m3u8_from_path(source, wipe, &path)
+    read_m3u8_from_path(source, wipe, &path, index)
 }
 
-fn read_m3u8_from_path(mut source: Source, wipe: bool, path: &str) -> Result<()> {
+fn read_m3u8_from_path(
+    mut source: Source,
+    wipe: bool,
+    path: &str,
+    index: Option<&LogoIndex>,
+) -> Result<()> {
     let file = File::open(path).context("Failed to open m3u8 file")?;
     let reader = BufReader::new(file);
     let mut lines = reader.lines().enumerate();
@@ -79,6 +86,7 @@ fn read_m3u8_from_path(mut source: Source, wipe: bool, path: &str) -> Result<()>
         use_tvg_id: source.use_tvg_id,
         line_count: 0,
         channel_count: 0,
+        logo_index: index,
     };
     while let Some((c1, l1)) = lines.next() {
         processing.line_count = c1;
@@ -124,7 +132,7 @@ fn read_m3u8_from_path(mut source: Source, wipe: bool, path: &str) -> Result<()>
     Ok(())
 }
 
-fn try_commit_channel(processing: &mut M3UProcessing, tx: &Transaction) {
+fn try_commit_channel(processing: &mut M3UProcessing<'_>, tx: &Transaction) {
     if let Some(channel) = processing.channel_line.take() {
         if !processing.channel_headers_set {
             processing.channel_headers = None;
@@ -136,6 +144,7 @@ fn try_commit_channel(processing: &mut M3UProcessing, tx: &Transaction) {
             processing.channel_headers.take(),
             processing.source_id,
             processing.use_tvg_id,
+            processing.logo_index,
             &tx,
         )
         .with_context(|| {
@@ -158,6 +167,7 @@ fn commit_channel(
     headers: Option<ChannelHttpHeaders>,
     source_id: i64,
     use_tvg_id: Option<bool>,
+    index: Option<&LogoIndex>,
     tx: &Transaction,
 ) -> Result<()> {
     let mut channel = get_channel_from_lines(
@@ -166,6 +176,7 @@ fn commit_channel(
         source_id,
         use_tvg_id,
     )?;
+    assign_logo(&mut channel, index);
     set_channel_group_id(groups, &mut channel, tx, &source_id).unwrap_or_else(|e| {
         log::log(format!(
             "Failed to set group id for channel: {}, Error: {:?}",
@@ -195,6 +206,8 @@ pub async fn get_m3u8_from_link(source: Source, wipe: bool) -> Result<()> {
             response.status()
         );
     }
+    // Fetched before the import transaction so no write lock is held during a network wait
+    let index = crate::logo_catalog::get_index().await;
     let tmp_path = get_tmp_path();
     let result = async {
         let mut file = std::fs::File::create(&tmp_path)?;
@@ -203,7 +216,7 @@ pub async fn get_m3u8_from_link(source: Source, wipe: bool) -> Result<()> {
         }
         file.flush()?;
         drop(file);
-        read_m3u8_from_path(source, wipe, &tmp_path)
+        read_m3u8_from_path(source, wipe, &tmp_path, index.as_deref())
     }
     .await;
     let _ = std::fs::remove_file(&tmp_path);
@@ -311,6 +324,7 @@ fn get_channel_from_lines(
         season_id: None,
         episode_num: None,
         hidden: Some(false),
+        logo: None,
     };
     Ok(channel)
 }

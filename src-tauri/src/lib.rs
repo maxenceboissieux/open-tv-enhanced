@@ -202,9 +202,10 @@ fn map_err_frontend(e: Error) -> String {
     return format!("{:?}", e);
 }
 
-#[tauri::command(async)]
-fn get_m3u8(source: Source) -> Result<(), String> {
-    m3u::read_m3u8(source, false).map_err(map_err_frontend)
+#[tauri::command]
+async fn get_m3u8(source: Source) -> Result<(), String> {
+    let index = logo_catalog::get_index().await;
+    m3u::read_m3u8(source, false, index.as_deref()).map_err(map_err_frontend)
 }
 
 #[tauri::command]
