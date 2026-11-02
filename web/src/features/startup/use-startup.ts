@@ -1,63 +1,83 @@
 import { getVersion } from "@tauri-apps/api/app";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { api } from "@/api/commands";
 import { reportError } from "@/lib/errors";
 import { routeForDefaultView } from "@/lib/default-view";
+import { SourceType } from "@/api/types";
 import { applyZoom, useAppStore } from "@/store/app-store";
 import { LAST_SEEN_VERSION_KEY } from "./WhatsNewDialog";
 
 const REFRESHED_KEY = "refreshedOnStart";
 
+const EPG_CHECKED_KEY = "epgCheckedOnStart";
+
+let startupDone = false;
+
+export function __resetStartupForTests() {
+  startupDone = false;
+}
+
 export function useStartup() {
   const navigate = useNavigate();
   const location = useLocation();
+  const locationRef = useRef(location);
+  locationRef.current = location;
   const [showWhatsNew, setShowWhatsNew] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
     (async () => {
       try {
         const store = useAppStore.getState();
         await store.loadSettings();
         await store.loadSources();
-        if (cancelled) return;
         const { sources, settings } = useAppStore.getState();
         if (sources.size === 0) {
           navigate("/setup");
           return;
         }
-        if (!settings) return;
-        await applyZoom(settings.zoom);
-        await api.onStartCheckEpg();
+        if (!settings || startupDone) return;
+        startupDone = true;
+
+        try {
+          await applyZoom(settings.zoom);
+        } catch (e) {
+          reportError(e, "Échec de l'application du zoom");
+        }
+
+        const hasXtream = [...sources.values()].some((s) => s.source_type === SourceType.Xtream);
+        if (hasXtream && !sessionStorage.getItem(EPG_CHECKED_KEY)) {
+          sessionStorage.setItem(EPG_CHECKED_KEY, "1");
+          Promise.resolve()
+            .then(() => api.onStartCheckEpg())
+            .catch((e) => reportError(e, "Échec de la vérification du guide des programmes"));
+        }
+
         if (settings.refresh_on_start && !sessionStorage.getItem(REFRESHED_KEY)) {
           sessionStorage.setItem(REFRESHED_KEY, "1");
           const id = toast.loading("Actualisation des sources…");
-          api
-            .refreshAll()
+          Promise.resolve()
+            .then(() => api.refreshAll())
             .then(() => toast.success("Sources actualisées", { id }))
             .catch((e) => {
               toast.dismiss(id);
               reportError(e, "Échec de l'actualisation des sources");
             });
         }
-        if (cancelled) return;
-        if (location.pathname === "/") {
+
+        if (locationRef.current.pathname === "/") {
           const target = routeForDefaultView(settings.default_view);
           if (target !== "/") navigate(target, { replace: true });
         }
+
         const version = await getVersion();
-        if (cancelled) return;
         useAppStore.setState({ appVersion: version });
         if (version !== localStorage.getItem(LAST_SEEN_VERSION_KEY)) setShowWhatsNew(true);
       } catch (e) {
         reportError(e, "Échec du démarrage");
       }
     })();
-    return () => {
-      cancelled = true;
-    };
     // run once per shell mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

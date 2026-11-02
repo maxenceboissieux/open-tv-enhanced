@@ -19,7 +19,7 @@ export function errorMessage(e: unknown): string {
   if (typeof e === "string") return e;
   if (e instanceof Error) return e.message;
   try {
-    return JSON.stringify(e);
+    return JSON.stringify(e) ?? String(e);
   } catch {
     return String(e);
   }

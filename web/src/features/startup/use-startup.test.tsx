@@ -2,13 +2,17 @@ import { invoke } from "@tauri-apps/api/core";
 import { render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { reportError } from "@/lib/errors";
+import { __resetStartupForTests } from "./use-startup";
+import type { Settings } from "@/api/types";
 import { routes } from "@/routes";
 import { useAppStore } from "@/store/app-store";
 
 const source = {
   id: 1, name: "S", source_type: 0, use_tvg_id: null, enabled: true, user_agent: null, max_streams: null, stream_user_agent: null,
 };
-const baseSettings = {
+const baseSettings: Settings = {
   recording_path: null, mpv_params: null, use_stream_caching: null, default_view: 0, volume: null, refresh_on_start: false,
   restream_port: null, enable_tray_icon: null, zoom: null, default_sort: null, enable_hwdec: null, always_ask_save: null, enable_gpu: null,
 };
@@ -36,6 +40,7 @@ beforeEach(() => {
   vi.mocked(invoke).mockReset();
   sessionStorage.clear();
   localStorage.clear();
+  __resetStartupForTests();
   useAppStore.setState({ sources: new Map(), settings: null, loaded: false });
 });
 
@@ -59,8 +64,55 @@ describe("useStartup", () => {
     await waitFor(() => expect(calls("refresh_all")).toBe(1));
     first.unmount();
     mount();
-    await waitFor(() => expect(calls("on_start_check_epg")).toBe(2));
+    await waitFor(() => expect(calls("get_sources")).toBe(2));
+    await screen.findAllByText("Accueil");
     expect(calls("refresh_all")).toBe(1);
+  });
+
+  it("checks EPG once per session when an Xtream source exists", async () => {
+    mockBackend({ sources: [{ ...source, source_type: 2 }] });
+    const first = mount();
+    await waitFor(() => expect(calls("on_start_check_epg")).toBe(1));
+    first.unmount();
+    mount();
+    await screen.findAllByText("Accueil");
+    await waitFor(() => expect(calls("get_sources")).toBe(2));
+    expect(calls("on_start_check_epg")).toBe(1);
+  });
+
+  it("does not check EPG without an Xtream source", async () => {
+    mockBackend({ sources: [source] });
+    mount();
+    await screen.findByText("Nouveautés — v0.0.0");
+    expect(calls("on_start_check_epg")).toBe(0);
+  });
+
+  it("runs post-load steps once per app session", async () => {
+    mockBackend({ sources: [source] });
+    const first = mount();
+    await screen.findByText("Nouveautés — v0.0.0");
+    first.unmount();
+    mount();
+    await waitFor(() => expect(calls("get_sources")).toBe(2));
+    expect(screen.queryByText("Nouveautés — v0.0.0")).toBeNull();
+  });
+
+  it("still redirects to the default view when setZoom rejects", async () => {
+    vi.mocked(getCurrentWebview).mockReturnValueOnce({
+      setZoom: vi.fn(async () => { throw new Error("zoom"); }),
+    } as never);
+    mockBackend({ sources: [source], settings: { default_view: 1, zoom: 100 } });
+    const router = mount();
+    await waitFor(() => {
+      expect(router.state.location.pathname + router.state.location.search).toBe("/my-list?tab=favorites");
+    });
+  });
+
+  it("does not redirect when the user already navigated away", async () => {
+    mockBackend({ sources: [source], settings: { default_view: 1 } });
+    const router = mount("/live");
+    await screen.findByText("Nouveautés — v0.0.0");
+    expect(router.state.location.pathname).toBe("/live");
   });
 
   it("navigates to my list when default_view is 1", async () => {
@@ -69,5 +121,11 @@ describe("useStartup", () => {
     await waitFor(() => {
       expect(router.state.location.pathname + router.state.location.search).toBe("/my-list?tab=favorites");
     });
+  });
+});
+
+describe("reportError", () => {
+  it("does not throw on undefined", () => {
+    expect(() => reportError(undefined)).not.toThrow();
   });
 });
