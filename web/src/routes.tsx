@@ -3,12 +3,9 @@ import { ErrorDialog } from "@/components/layout/ErrorDialog";
 import { AppShell } from "@/components/layout/AppShell";
 import { BrowsePage } from "@/features/browse/BrowsePage";
 import { HomePage } from "@/features/home/HomePage";
+import { SettingsPage } from "@/features/settings/SettingsPage";
 import { SetupPage } from "@/features/sources/SetupPage";
 import { Toaster } from "@/components/ui/sonner";
-
-const placeholder = (name: string) => () => <div className="p-6">{name}</div>;
-
-const SettingsPage = placeholder("Réglages");
 
 function Root() {
   return (
