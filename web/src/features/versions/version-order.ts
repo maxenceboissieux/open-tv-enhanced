@@ -8,9 +8,19 @@ export function versionFilters(filters: Omit<Filters, "page">, card: Channel): F
 /** Labels shown unfolded, in this order, after the versions matching the preferred setting. */
 const MAIN_LABELS = ["VF", "VOSTFR", "MULTI-ST", "VO EN"];
 
-/** Known height, `uhd` counting as 2160; 0 when unknown. */
-function height(c: Channel, info?: VersionInfo): number {
-  return Math.max(c.uhd ? 2160 : 0, info?.height ?? 0);
+const QUALITIES = ["SD", "720p", "1080p", "4K"] as const;
+
+/**
+ * Quality class from the known resolution, reading the width too (scope formats such as 3840x1600 or
+ * 1920x800 are short); `uhd` counts as 4K. -1 when nothing is known.
+ */
+function qualityRank(c: Channel, info?: VersionInfo): number {
+  const w = info?.width ?? 0;
+  const h = info?.height ?? 0;
+  if (c.uhd || w >= 3200 || h >= 2000) return 3;
+  if (w >= 1800 || h >= 1000) return 2;
+  if (w >= 1200 || h >= 700) return 1;
+  return info?.width != null || info?.height != null ? 0 : -1;
 }
 
 /** Bucket of a version among the unfolded rows, or -1 when it is folded behind "+ N autres versions". */
@@ -24,7 +34,7 @@ function bucket(c: Channel): number {
 
 export function orderVersions(versions: Channel[], info: Map<number, VersionInfo>) {
   const byQuality = (a: Channel, b: Channel) =>
-    height(b, info.get(b.id as number)) - height(a, info.get(a.id as number)) ||
+    qualityRank(b, info.get(b.id as number)) - qualityRank(a, info.get(a.id as number)) ||
     MAIN_LABELS.indexOf(a.lang ?? "") - MAIN_LABELS.indexOf(b.lang ?? "") ||
     a.name.localeCompare(b.name);
   const main = versions.filter((c) => bucket(c) >= 0).sort((a, b) => bucket(a) - bucket(b) || byQuality(a, b));
@@ -33,11 +43,8 @@ export function orderVersions(versions: Channel[], info: Map<number, VersionInfo
 }
 
 export function qualityLabel(c: Channel, info?: VersionInfo): string | null {
-  const h = info?.height ?? 0;
-  if (h >= 2000 || c.uhd) return "4K";
-  if (h >= 1000) return "1080p";
-  if (h >= 700) return "720p";
-  return info?.height != null ? "SD" : null;
+  const rank = qualityRank(c, info);
+  return rank >= 0 ? QUALITIES[rank] : null;
 }
 
 const CODECS: Record<string, string> = { hevc: "HEVC", h265: "HEVC", h264: "H.264", avc: "H.264", avc1: "H.264" };

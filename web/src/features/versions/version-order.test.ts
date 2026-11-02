@@ -42,6 +42,12 @@ describe("orderVersions", () => {
     expect(ids(a.main)).toEqual([2, 1]);
     const b = orderVersions([v(1, "VF"), v(2, "VF", { uhd: true })], new Map([[1, info({ height: 1080 })]]));
     expect(ids(b.main)).toEqual([2, 1]);
+    // 3840x1600 (4K scope) beats 2560x1700 (1080p class) although its height is lower
+    const c = orderVersions(
+      [v(1, "VF"), v(2, "VF")],
+      new Map([[1, info({ width: 2560, height: 1700 })], [2, info({ width: 3840, height: 1600 })]]),
+    );
+    expect(ids(c.main)).toEqual([2, 1]);
   });
 });
 
@@ -53,6 +59,15 @@ describe("qualityLabel", () => {
     expect(qualityLabel(v(1, "VF"), info({ height: 720 }))).toBe("720p");
     expect(qualityLabel(v(1, "VF"), info({ height: 576 }))).toBe("SD");
     expect(qualityLabel(v(1, "VF"), info({}))).toBeNull();
+  });
+
+  it("reads wide formats from the width too", () => {
+    expect(qualityLabel(v(1, "VF"), info({ width: 1920, height: 960 }))).toBe("1080p");
+    expect(qualityLabel(v(1, "VF"), info({ width: 1920, height: 800 }))).toBe("1080p");
+    expect(qualityLabel(v(1, "VF"), info({ width: 3840, height: 1600 }))).toBe("4K");
+    expect(qualityLabel(v(1, "VF"), info({ width: 1280, height: 536 }))).toBe("720p");
+    expect(qualityLabel(v(1, "VF"), info({ width: 720, height: 576 }))).toBe("SD");
+    expect(qualityLabel(v(1, "VF"), info({ width: 1920 }))).toBe("1080p");
     expect(qualityLabel(v(1, "VF"))).toBeNull();
   });
 });
