@@ -1,5 +1,5 @@
 import { getVersion } from "@tauri-apps/api/app";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { api } from "@/api/commands";
@@ -28,13 +28,20 @@ export function useStartup() {
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   // True once sources/settings are loaded and the no-source / default-view redirects were decided.
   const [ready, setReady] = useState(false);
+  const [error, setError] = useState<unknown | null>(null);
 
-  useEffect(() => {
+  const run = useCallback(() => {
+    setError(null);
     (async () => {
       try {
-        const store = useAppStore.getState();
-        await store.loadSettings();
-        await store.loadSources();
+        try {
+          const store = useAppStore.getState();
+          await store.loadSettings();
+          await store.loadSources();
+        } catch (e) {
+          setError(e ?? new Error("Échec du démarrage"));
+          return;
+        }
         const { sources, settings } = useAppStore.getState();
         if (sources.size === 0) {
           navigate("/setup");
@@ -96,9 +103,11 @@ export function useStartup() {
         reportError(e, "Échec du démarrage");
       }
     })();
-    // run once per shell mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return { ready, showWhatsNew, closeWhatsNew: () => setShowWhatsNew(false) };
+  // run once per shell mount
+  useEffect(run, [run]);
+
+  return { ready, error, retry: run, showWhatsNew, closeWhatsNew: () => setShowWhatsNew(false) };
 }

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -231,5 +231,29 @@ describe("loading gate", () => {
     expect(screen.queryByTestId("top-nav")).not.toBeInTheDocument();
     await waitFor(() => expect(router.state.location.pathname).toBe("/setup"));
     expect(screen.queryByTestId("top-nav")).not.toBeInTheDocument();
+  });
+});
+
+describe("startup failure", () => {
+  it.each(["get_settings", "get_sources"])("shows an error screen with retry when %s rejects", async (failing) => {
+    let fail = true;
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === failing && fail) throw new Error("db locked");
+      switch (cmd) {
+        case "get_settings": return baseSettings;
+        case "get_sources": return [source];
+        case "is_container": return false;
+        default: return undefined;
+      }
+    });
+    mount();
+    expect(await screen.findByText("Impossible de charger l'application")).toBeInTheDocument();
+    expect(screen.getByText("db locked")).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Chargement" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("top-nav")).not.toBeInTheDocument();
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Réessayer" }));
+    expect(await screen.findByTestId("top-nav")).toBeInTheDocument();
+    expect(screen.queryByText("Impossible de charger l'application")).not.toBeInTheDocument();
   });
 });

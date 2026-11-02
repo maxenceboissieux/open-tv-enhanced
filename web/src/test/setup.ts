@@ -40,3 +40,6 @@ class StubObserver {
 const g = globalThis as Record<string, unknown>;
 g.IntersectionObserver ??= StubObserver;
 g.ResizeObserver ??= StubObserver;
+
+window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
+Element.prototype.scrollTo = vi.fn() as unknown as typeof Element.prototype.scrollTo;

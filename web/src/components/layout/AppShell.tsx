@@ -11,6 +11,8 @@ import { useBackKey } from "@/hooks/use-back-key";
 import { useSectionNavigation } from "@/hooks/use-section-navigation";
 import { useShortcuts } from "@/hooks/use-shortcuts";
 import { useStartup } from "@/features/startup/use-startup";
+import { Button } from "@/components/ui/button";
+import { errorMessage } from "@/lib/errors";
 import { useAppStore } from "@/store/app-store";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { TopNav } from "./TopNav";
@@ -21,7 +23,7 @@ export function AppShell() {
   useSectionNavigation();
   const [helpOpen, setHelpOpen] = useState(false);
   useHotkeys("f1", () => setHelpOpen(true), { preventDefault: true, enableOnFormTags: true });
-  const { ready, showWhatsNew, closeWhatsNew } = useStartup();
+  const { ready, error, retry, showWhatsNew, closeWhatsNew } = useStartup();
   const client = useQueryClient();
   useEffect(() => {
     let disposed = false;
@@ -38,6 +40,19 @@ export function AppShell() {
     };
   }, [client]);
   const appVersion = useAppStore((s) => s.appVersion);
+  if (error != null) {
+    return (
+      <div
+        role="alert"
+        className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#0b0b0f] px-6 text-center text-foreground"
+      >
+        <span className="text-2xl font-extrabold tracking-widest">OPEN TV</span>
+        <p className="text-lg font-semibold">Impossible de charger l'application</p>
+        <p className="max-w-xl break-words text-sm text-muted-foreground">{errorMessage(error)}</p>
+        <Button onClick={retry}>Réessayer</Button>
+      </div>
+    );
+  }
   if (!ready) {
     return (
       <div
