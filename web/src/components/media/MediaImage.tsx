@@ -4,16 +4,23 @@ import { placeholderFor } from "@/lib/display";
 
 interface MediaImageProps {
   src?: string | null;
+  /** Ordered fallback chain; takes precedence over `src`. */
+  sources?: string[];
   name: string;
   className?: string;
   fit?: "cover" | "contain";
 }
 
-export function MediaImage({ src, name, className, fit = "cover" }: MediaImageProps) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
+export function MediaImage({ src, sources, name, className, fit = "cover" }: MediaImageProps) {
+  const list = sources ?? (src ? [src] : []);
+  const key = list.join("\n");
+  const [state, setState] = useState({ key, index: 0 });
+  // Restart the chain when the sources change (reset during render, no extra paint).
+  const index = state.key === key ? state.index : 0;
+  if (state.key !== key) setState({ key, index: 0 });
+  const current = list[index];
 
-  if (!src || failed) {
+  if (!current) {
     const { initials, gradient } = placeholderFor(name);
     return (
       <div
@@ -26,11 +33,11 @@ export function MediaImage({ src, name, className, fit = "cover" }: MediaImagePr
   }
   return (
     <img
-      src={src}
+      src={current}
       alt=""
       loading="lazy"
       decoding="async"
-      onError={() => setFailed(true)}
+      onError={() => setState({ key, index: index + 1 })}
       className={cn("h-full w-full", fit === "cover" ? "object-cover" : "object-contain", className)}
     />
   );

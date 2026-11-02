@@ -7,6 +7,10 @@ export function onDownloadProgress(
   return listen<number>(`progress-${downloadId}`, (e) => cb(e.payload));
 }
 
+export function onLogosUpdated(cb: () => void): Promise<UnlistenFn> {
+  return listen("logos_updated", () => cb());
+}
+
 export function onRestreamStarted(cb: () => void): Promise<UnlistenFn> {
   return listen("restream_started", () => cb());
 }

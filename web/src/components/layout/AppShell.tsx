@@ -1,7 +1,10 @@
 import { Loader2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useHotkeys } from "react-hotkeys-hook";
 import { Outlet } from "react-router";
+import { onLogosUpdated } from "@/api/events";
+import { invalidateContent } from "@/features/custom/refresh";
 import { DialogHost } from "@/features/actions/DialogHost";
 import { WhatsNewDialog } from "@/features/startup/WhatsNewDialog";
 import { useBackKey } from "@/hooks/use-back-key";
@@ -19,6 +22,21 @@ export function AppShell() {
   const [helpOpen, setHelpOpen] = useState(false);
   useHotkeys("f1", () => setHelpOpen(true), { preventDefault: true, enableOnFormTags: true });
   const { ready, showWhatsNew, closeWhatsNew } = useStartup();
+  const client = useQueryClient();
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    onLogosUpdated(() => void invalidateContent(client))
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch((e) => console.warn("logos_updated listener failed", e));
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [client]);
   const appVersion = useAppStore((s) => s.appVersion);
   if (!ready) {
     return (

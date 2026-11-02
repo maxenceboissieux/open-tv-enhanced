@@ -85,6 +85,7 @@ export const api = {
   getEpgIds: () => invoke<string[]>("get_epg_ids", {}),
   addEpg: (epg: EPGNotify) => invoke<void>("add_epg", { epg }),
   removeEpg: (epgId: string) => invoke<void>("remove_epg", { epgId }),
+  backfillLogos: () => invoke<number>("backfill_logos", {}),
   onStartCheckEpg: () => invoke<void>("on_start_check_epg", {}),
 
   download: (downloadId: string, channel: Channel, path?: string) =>

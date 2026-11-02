@@ -61,6 +61,10 @@ export function useStartup() {
             .catch((e) => reportError(e, "Échec de la vérification du guide des programmes"));
         }
 
+        Promise.resolve()
+          .then(() => api.backfillLogos())
+          .catch((e) => console.warn("Logo backfill failed", e));
+
         if (settings.refresh_on_start && !sessionStorage.getItem(REFRESHED_KEY)) {
           sessionStorage.setItem(REFRESHED_KEY, "1");
           const id = toast.loading("Actualisation des sources…");

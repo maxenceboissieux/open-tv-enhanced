@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { reportError } from "@/lib/errors";
 import { __resetStartupForTests } from "./use-startup";
@@ -127,6 +128,61 @@ describe("useStartup", () => {
     await waitFor(() => {
       expect(router.state.location.pathname + router.state.location.search).toBe("/my-list?tab=favorites");
     });
+  });
+});
+
+describe("logo backfill", () => {
+  it("invokes backfill_logos once after sources load", async () => {
+    mockBackend({ sources: [source] });
+    mount();
+    await waitFor(() => expect(calls("backfill_logos")).toBe(1));
+  });
+
+  it("does not backfill without a source", async () => {
+    mockBackend({ sources: [] });
+    const router = mount();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/setup"));
+    expect(calls("backfill_logos")).toBe(0);
+  });
+
+  it("does not report a backfill failure", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case "get_settings": return baseSettings;
+        case "get_sources": return [source];
+        case "is_container": return false;
+        case "backfill_logos": throw new Error("boom");
+        default: return undefined;
+      }
+    });
+    mount();
+    await waitFor(() => expect(warn).toHaveBeenCalled());
+    expect(screen.queryByText(/boom/)).toBeNull();
+    warn.mockRestore();
+  });
+});
+
+describe("logos_updated event", () => {
+  it("invalidates home and search queries", async () => {
+    let handler: (() => void) | undefined;
+    vi.mocked(listen).mockImplementation((async (name: string, cb: () => void) => {
+      if (name === "logos_updated") handler = cb;
+      return () => {};
+    }) as never);
+    mockBackend({ sources: [source] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const spy = vi.spyOn(client, "invalidateQueries");
+    const router = createMemoryRouter(routes, { initialEntries: ["/"] });
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(handler).toBeDefined());
+    handler!();
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["search"] });
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["home"] });
   });
 });
 
