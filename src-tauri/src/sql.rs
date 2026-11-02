@@ -2434,6 +2434,75 @@ mod tests {
     }
 
     #[test]
+    fn grouped_search_sorts_descending() {
+        let conn = grouping_db();
+        let rows =
+            search_on(&conn, Filters { sort: sort_type::ALPHABETICAL_DESC, ..series_filters() }).unwrap();
+        let titles: Vec<_> = rows.iter().map(|c| c.title.clone().unwrap()).collect();
+        assert_eq!(titles, ["Ted Lasso", "Solo B", "Solo A", "Dune"]);
+        assert_eq!(find(&rows, "Ted Lasso").versions, Some(3));
+    }
+
+    #[test]
+    fn grouped_category_keeps_movie_and_series_apart() {
+        let conn = mem_db();
+        conn.execute_batch(
+            "INSERT INTO sources (id, name, source_type) VALUES (1, 's', 1);
+             INSERT INTO groups (id, name, source_id, media_type) VALUES (1, 'Mixed', 1, 1);",
+        )
+        .unwrap();
+        for (i, (name, media)) in [("Dune_fr", 1), ("Dune_eng", 1), ("Dune serie", 2)].into_iter().enumerate() {
+            conn.execute(
+                "INSERT INTO channels (name, url, media_type, source_id, group_id, tmdb, title, favorite)
+                 VALUES (?1, ?2, ?3, 1, 1, 438631, 'Dune', 0)",
+                rusqlite::params![name, format!("http://x/{i}"), media],
+            )
+            .unwrap();
+        }
+        let rows = search_on(
+            &conn,
+            Filters {
+                media_types: Some(vec![media_type::MOVIE, media_type::SERIE]),
+                group_id: Some(1),
+                ..series_filters()
+            },
+        )
+        .unwrap();
+        let cards: Vec<_> = rows.iter().map(|c| (c.media_type, c.versions)).collect();
+        assert_eq!(cards.len(), 2);
+        assert!(cards.contains(&(media_type::MOVIE, Some(2))));
+        assert!(cards.contains(&(media_type::SERIE, Some(1))));
+    }
+
+    #[test]
+    fn grouped_search_hidden_version_is_never_the_card() {
+        let conn = grouping_db();
+        // "Ted Lasso_fr" (id 1) is the lowest id of its group
+        hide_channels_on(&conn, &[1]).unwrap();
+        for sort in [sort_type::ALPHABETICAL_ASC, sort_type::PROVIDER] {
+            let rows = search_on(&conn, Filters { sort, ..series_filters() }).unwrap();
+            let ted = find(&rows, "Ted Lasso");
+            assert_eq!((ted.id, ted.name.as_str(), ted.versions), (Some(2), "Ted Lasso-fr", Some(2)));
+            assert_eq!(rows.iter().filter(|c| c.title.as_deref() == Some("Ted Lasso")).count(), 1);
+        }
+    }
+
+    #[test]
+    fn grouped_search_favorite_ignores_hidden_versions() {
+        let conn = grouping_db();
+        // Dune: its only favorite version is visible; Ted Lasso: favorite on a hidden version only
+        conn.execute("UPDATE channels SET favorite = 1, hidden = 1 WHERE name = 'Ted Lasso_eng'", []).unwrap();
+        let rows = search_on(&conn, series_filters()).unwrap();
+        assert!(!find(&rows, "Ted Lasso").favorite);
+        assert_eq!(find(&rows, "Ted Lasso").versions, Some(2));
+        assert!(find(&rows, "Dune").favorite);
+        // a visible favorite version that is not the card still marks the card
+        conn.execute("UPDATE channels SET favorite = 1 WHERE name = 'Ted Lasso-fr'", []).unwrap();
+        let rows = search_on(&conn, series_filters()).unwrap();
+        assert!(find(&rows, "Ted Lasso").favorite);
+    }
+
+    #[test]
     fn grouped_search_null_tmdb_never_merges() {
         let conn = mem_db();
         conn.execute("INSERT INTO sources (id, name, source_type) VALUES (1, 's', 1)", []).unwrap();
