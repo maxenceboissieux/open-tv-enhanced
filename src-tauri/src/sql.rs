@@ -234,6 +234,13 @@ fn apply_migrations() -> Result<()> {
               ANALYZE;
             "#,
         ),
+        M::up(
+            r#"
+              DELETE FROM channel_http_headers
+              WHERE channel_id IS NULL
+              OR channel_id NOT IN (SELECT id FROM channels);
+            "#,
+        ),
     ]);
     migrations.to_latest(&mut sql)?;
     Ok(())
@@ -1017,6 +1024,19 @@ fn row_to_channel(row: &Row) -> std::result::Result<Channel, rusqlite::Error> {
     Ok(channel)
 }
 
+// foreign_keys is not enabled, so ON DELETE CASCADE never fires: headers must be removed by hand
+// or they get attached to new channels reusing the same rowid.
+pub fn delete_channel_headers_by_source(tx: &Transaction, source_id: i64) -> Result<()> {
+    tx.execute(
+        r#"
+        DELETE FROM channel_http_headers
+        WHERE channel_id IN (SELECT id FROM channels WHERE source_id = ?)
+    "#,
+        params![source_id],
+    )?;
+    Ok(())
+}
+
 pub fn delete_channels_by_source(tx: &Transaction, source_id: i64) -> Result<()> {
     tx.execute(
         r#"
@@ -1051,39 +1071,24 @@ pub fn delete_groups_by_source(tx: &Transaction, source_id: i64) -> Result<()> {
 }
 
 pub fn delete_source(id: i64) -> Result<()> {
-    let sql = get_conn()?;
-    sql.execute(
-        r#"
-        DELETE FROM channels
-        WHERE source_id = ?;
-    "#,
-        params![id],
-    )?;
-    sql.execute(
-        r#"
-        DELETE FROM groups
-        WHERE source_id = ?;
-    "#,
-        params![id],
-    )?;
-    sql.execute(
-        r#"
-        DELETE FROM seasons
-        WHERE source_id = ?;
-    "#,
-        params![id],
-    )?;
-    let count = sql.execute(
-        r#"
-        DELETE FROM sources
-        WHERE id = ?;
-    "#,
-        params![id],
-    )?;
-    if count != 1 {
-        return Err(anyhow!("No sources were deleted"));
-    }
-    sql.execute("ANALYZE;", params![])?;
+    do_tx(|tx| {
+        delete_channel_headers_by_source(tx, id)?;
+        delete_channels_by_source(tx, id)?;
+        delete_groups_by_source(tx, id)?;
+        delete_seasons_by_source(tx, id)?;
+        let count = tx.execute(
+            r#"
+            DELETE FROM sources
+            WHERE id = ?;
+        "#,
+            params![id],
+        )?;
+        if count != 1 {
+            return Err(anyhow!("No sources were deleted"));
+        }
+        Ok(())
+    })?;
+    get_conn()?.execute("ANALYZE;", params![])?;
     Ok(())
 }
 
@@ -1334,9 +1339,14 @@ fn edit_custom_channel_tx(channel: CustomChannel, tx: &Transaction) -> Result<()
 }
 
 pub fn delete_custom_channel(id: i64) -> Result<()> {
-    let sql = get_conn()?;
-    sql.execute("DELETE FROM channels WHERE id = ?", params![id])?;
-    Ok(())
+    do_tx(|tx| {
+        tx.execute(
+            "DELETE FROM channel_http_headers WHERE channel_id = ?",
+            params![id],
+        )?;
+        tx.execute("DELETE FROM channels WHERE id = ?", params![id])?;
+        Ok(())
+    })
 }
 
 pub fn group_exists(name: &str, source_id: i64) -> Result<bool> {
@@ -1614,6 +1624,7 @@ pub fn update_source(source: Source) -> Result<()> {
 
 pub fn wipe(tx: &Transaction, id: i64) -> Result<()> {
     delete_seasons_by_source(tx, id)?;
+    delete_channel_headers_by_source(tx, id)?;
     delete_channels_by_source(tx, id)?;
     delete_groups_by_source(tx, id)?;
     Ok(())

@@ -18,47 +18,67 @@ use tokio::{
 };
 
 use crate::{
-    mpv,
+    log, mpv,
     settings::get_settings,
     sql,
     types::{AppState, Channel, CustomChannel, NetworkInfo},
-    utils::{get_bin, serialize_to_file},
+    utils::{get_bin, http_client_builder, serialize_to_file},
 };
 
 const WAN_IP_API: &str = "https://api.ipify.org";
+const WAN_IP_TIMEOUT: Duration = Duration::from_secs(5);
 const FFMPEG_BIN_NAME: &str = "ffmpeg";
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 fn start_ffmpeg_listening(channel: Channel, restream_dir: PathBuf) -> Result<Child> {
     let headers = sql::get_channel_headers_by_id(channel.id.context("no channel id")?)?;
+    let source = channel
+        .source_id
+        .and_then(|id| sql::get_source_from_id(id).ok());
+    let url = channel.url.context("no channel url")?;
     let playlist_dir = get_playlist_dir(restream_dir);
     let mut command = Command::new(get_bin(FFMPEG_BIN_NAME));
-    if let Some(headers) = headers {
-        if let Some(referrer) = headers.referrer {
-            command.arg("-headers");
-            command.arg(format!("Referer: {referrer}"));
-        }
-        if let Some(user_agent) = headers.user_agent {
-            command.arg("-headers");
-            command.arg(format!("User-Agent: {user_agent}"));
-        }
-        if let Some(origin) = headers.http_origin {
-            command.arg("-headers");
-            command.arg(format!("Origin: {origin}"));
-        }
-        if let Some(ignore_ssl) = headers.ignore_ssl {
-            if ignore_ssl {
-                command.arg("-tls_verify");
-                command.arg("0");
-            }
-        }
-    }
     #[cfg(target_os = "windows")]
     command.creation_flags(CREATE_NO_WINDOW);
+    let headers = headers.unwrap_or_default();
+    // ffmpeg keeps only the last -headers value, so all headers go in a single CRLF separated arg
+    let mut http_headers = String::new();
+    if let Some(referrer) = headers.referrer {
+        http_headers += &format!("Referer: {referrer}\r\n");
+    }
+    if let Some(origin) = headers.http_origin {
+        http_headers += &format!("Origin: {origin}\r\n");
+    }
+    if !http_headers.is_empty() {
+        command.arg("-headers").arg(http_headers);
+    }
+    if let Some(user_agent) = headers
+        .user_agent
+        .or_else(|| source.and_then(|s| s.stream_user_agent))
+    {
+        command.arg("-user_agent").arg(user_agent);
+    }
+    if headers.ignore_ssl == Some(true) {
+        command.arg("-tls_verify").arg("0");
+    }
+    // Reconnect options are http input options: they must come before -i, and only for http(s)
+    // (ffmpeg refuses unknown input options for other protocols)
+    let lower_url = url.to_lowercase();
+    if lower_url.starts_with("http://") || lower_url.starts_with("https://") {
+        command
+            .arg("-reconnect")
+            .arg("1")
+            .arg("-reconnect_at_eof")
+            .arg("1")
+            .arg("-reconnect_streamed")
+            .arg("1")
+            .arg("-reconnect_on_network_error")
+            .arg("1");
+    }
     let child = command
         .arg("-i")
-        .arg(channel.url.context("no channel url")?)
+        .arg(url)
         .arg("-c")
         .arg("copy")
         .arg("-f")
@@ -69,14 +89,6 @@ fn start_ffmpeg_listening(channel: Channel, restream_dir: PathBuf) -> Result<Chi
         .arg("6")
         .arg("-hls_flags")
         .arg("delete_segments")
-        .arg("-reconnect")
-        .arg("1")
-        .arg("-reconnect_at_eof")
-        .arg("1")
-        .arg("-reconnect_streamed")
-        .arg("1")
-        .arg("-reconnect_on_network_error")
-        .arg("1")
         .arg(playlist_dir)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -90,10 +102,12 @@ async fn start_web_server(
 ) -> Result<(Sender<bool>, tokio::task::JoinHandle<()>)> {
     let file_server = warp::fs::dir(restream_dir);
     let (tx, rx) = oneshot::channel::<bool>();
-    let (_, server) =
-        warp::serve(file_server).bind_with_graceful_shutdown(([0, 0, 0, 0], port), async {
+    // bind_with_graceful_shutdown panics when the port is already in use
+    let (_, server) = warp::serve(file_server)
+        .try_bind_with_graceful_shutdown(([0, 0, 0, 0], port), async {
             rx.await.ok();
-        });
+        })
+        .with_context(|| format!("Failed to start restream server on port {port}"))?;
     let handle = tokio::spawn(server);
     return Ok((tx, handle));
 }
@@ -108,8 +122,16 @@ pub async fn start_restream(
     stop.store(false, std::sync::atomic::Ordering::Relaxed);
     let restream_dir = get_restream_folder()?;
     delete_old_segments(&restream_dir).await?;
-    let mut ffmpeg_child = start_ffmpeg_listening(channel, restream_dir.clone())?;
-    let (web_server_tx, web_server_handle) = start_web_server(restream_dir, port).await?;
+    // Server first: if the port is taken we bail before spawning an ffmpeg that would never be killed
+    let (web_server_tx, web_server_handle) = start_web_server(restream_dir.clone(), port).await?;
+    let mut ffmpeg_child = match start_ffmpeg_listening(channel, restream_dir) {
+        Ok(child) => child,
+        Err(e) => {
+            let _ = web_server_tx.send(true);
+            let _ = web_server_handle.await;
+            return Err(e);
+        }
+    };
     let _ = app.emit("restream_started", true);
     while !stop.load(std::sync::atomic::Ordering::Relaxed)
         && ffmpeg_child
@@ -208,7 +230,11 @@ pub async fn get_network_info() -> Result<NetworkInfo> {
     Ok(NetworkInfo {
         port,
         local_ips: get_ips(port)?,
-        wan_ip: get_wan_ip(port).await?,
+        // Being offline (or ipify being blocked) must not hide the LAN addresses
+        wan_ip: get_wan_ip(port)
+            .await
+            .map_err(|e| log::log(format!("Failed to get WAN ip: {:?}", e)))
+            .ok(),
     })
 }
 
@@ -223,6 +249,15 @@ fn get_ips(port: u16) -> Result<Vec<String>> {
 async fn get_wan_ip(port: u16) -> Result<String> {
     Ok(format!(
         "http://{}:{port}/stream.m3u8",
-        reqwest::get(WAN_IP_API).await?.text().await?
+        http_client_builder()
+            .timeout(WAN_IP_TIMEOUT)
+            .build()?
+            .get(WAN_IP_API)
+            .send()
+            .await?
+            .error_for_status()?
+            .text()
+            .await?
+            .trim()
     ))
 }
