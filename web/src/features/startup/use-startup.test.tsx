@@ -1,0 +1,73 @@
+import { invoke } from "@tauri-apps/api/core";
+import { render, screen, waitFor } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { routes } from "@/routes";
+import { useAppStore } from "@/store/app-store";
+
+const source = {
+  id: 1, name: "S", source_type: 0, use_tvg_id: null, enabled: true, user_agent: null, max_streams: null, stream_user_agent: null,
+};
+const baseSettings = {
+  recording_path: null, mpv_params: null, use_stream_caching: null, default_view: 0, volume: null, refresh_on_start: false,
+  restream_port: null, enable_tray_icon: null, zoom: null, default_sort: null, enable_hwdec: null, always_ask_save: null, enable_gpu: null,
+};
+
+function mockBackend(opts: { sources: unknown[]; settings?: Partial<typeof baseSettings> }) {
+  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    switch (cmd) {
+      case "get_settings": return { ...baseSettings, ...opts.settings };
+      case "get_sources": return opts.sources;
+      case "is_container": return false;
+      default: return undefined;
+    }
+  });
+}
+
+function mount(path = "/") {
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  const view = render(<RouterProvider router={router} />);
+  return Object.assign(router, { unmount: view.unmount });
+}
+
+const calls = (cmd: string) => vi.mocked(invoke).mock.calls.filter((c) => c[0] === cmd).length;
+
+beforeEach(() => {
+  vi.mocked(invoke).mockReset();
+  sessionStorage.clear();
+  localStorage.clear();
+  useAppStore.setState({ sources: new Map(), settings: null, loaded: false });
+});
+
+describe("useStartup", () => {
+  it("redirects to /setup when there is no source", async () => {
+    mockBackend({ sources: [] });
+    const router = mount();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/setup"));
+  });
+
+  it("renders the shell with a source", async () => {
+    mockBackend({ sources: [source] });
+    mount();
+    expect(await screen.findByText("Accueil", { selector: "div" })).toBeInTheDocument();
+    expect(await screen.findByText("Nouveautés — v0.0.0")).toBeInTheDocument();
+  });
+
+  it("refreshes all sources only once per session", async () => {
+    mockBackend({ sources: [source], settings: { refresh_on_start: true } });
+    const first = mount();
+    await waitFor(() => expect(calls("refresh_all")).toBe(1));
+    first.unmount();
+    mount();
+    await waitFor(() => expect(calls("on_start_check_epg")).toBe(2));
+    expect(calls("refresh_all")).toBe(1);
+  });
+
+  it("navigates to my list when default_view is 1", async () => {
+    mockBackend({ sources: [source], settings: { default_view: 1 } });
+    const router = mount();
+    await waitFor(() => {
+      expect(router.state.location.pathname + router.state.location.search).toBe("/my-list?tab=favorites");
+    });
+  });
+});
