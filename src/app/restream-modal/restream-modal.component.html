@@ -22,7 +22,7 @@
     </p>
     <br />
     <p>WAN address:</p>
-    <p>{{ networkInfo?.wan_ip }}</p>
+    <p>{{ networkInfo?.wan_ip ?? "Unavailable" }}</p>
   </div>
   <div *ngIf="started">
     <br />
@@ -41,7 +41,7 @@
     <label for="ip-select">Select IP to share</label>
     <select [(ngModel)]="selectedIP" id="ip-select" class="form-control">
       <option *ngFor="let local of networkInfo?.local_ips">{{ local }}</option>
-      <option>{{ networkInfo?.wan_ip }}</option>
+      <option *ngIf="networkInfo?.wan_ip">{{ networkInfo?.wan_ip }}</option>
     </select>
   </div>
 </div>

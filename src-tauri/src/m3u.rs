@@ -1,5 +1,6 @@
 use std::io::Write;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{
     collections::HashMap,
     fs::File,
@@ -13,10 +14,10 @@ use types::{Channel, Source};
 
 use crate::types::ChannelPreserve;
 use crate::{
-    log, media_type, source_type,
+    log, media_type,
     sql::{self, set_channel_group_id},
     types::{self, ChannelHttpHeaders},
-    utils::get_user_agent_from_source,
+    utils::{get_user_agent_from_source, http_client_builder},
 };
 
 static NAME_REGEX: LazyLock<Regex> =
@@ -46,13 +47,15 @@ struct M3UProcessing {
     source_id: i64,
     use_tvg_id: Option<bool>,
     line_count: usize,
+    channel_count: usize,
 }
 
-pub fn read_m3u8(mut source: Source, wipe: bool) -> Result<()> {
-    let path = match source.source_type {
-        source_type::M3U_LINK => get_tmp_path(),
-        _ => source.url.clone().context("no file path found")?,
-    };
+pub fn read_m3u8(source: Source, wipe: bool) -> Result<()> {
+    let path = source.url.clone().context("no file path found")?;
+    read_m3u8_from_path(source, wipe, &path)
+}
+
+fn read_m3u8_from_path(mut source: Source, wipe: bool, path: &str) -> Result<()> {
     let file = File::open(path).context("Failed to open m3u8 file")?;
     let reader = BufReader::new(file);
     let mut lines = reader.lines().enumerate();
@@ -75,6 +78,7 @@ pub fn read_m3u8(mut source: Source, wipe: bool) -> Result<()> {
         source_id: source.id.context("no source id")?,
         use_tvg_id: source.use_tvg_id,
         line_count: 0,
+        channel_count: 0,
     };
     while let Some((c1, l1)) = lines.next() {
         processing.line_count = c1;
@@ -107,6 +111,11 @@ pub fn read_m3u8(mut source: Source, wipe: bool) -> Result<()> {
         }
     }
     try_commit_channel(&mut processing, &tx);
+    // The source was wiped: committing an empty result (HTML error page, expired account...)
+    // would delete every channel and favorite. Dropping tx rolls back.
+    if wipe && processing.channel_count == 0 {
+        bail!("No channels found in playlist, refresh aborted to keep existing channels");
+    }
     if wipe {
         sql::restore_preserve(&tx, source.id.context("no source id")?, channel_preserve)?;
     }
@@ -120,7 +129,7 @@ fn try_commit_channel(processing: &mut M3UProcessing, tx: &Transaction) {
         if !processing.channel_headers_set {
             processing.channel_headers = None;
         }
-        commit_channel(
+        match commit_channel(
             channel,
             processing.last_non_empty_line.take(),
             &mut processing.groups,
@@ -135,9 +144,10 @@ fn try_commit_channel(processing: &mut M3UProcessing, tx: &Transaction) {
                 processing.line_count
             )
         })
-        .unwrap_or_else(|e| {
-            log::log(format!("{:?}", e));
-        });
+        {
+            Ok(_) => processing.channel_count += 1,
+            Err(e) => log::log(format!("{:?}", e)),
+        }
     }
 }
 
@@ -172,7 +182,7 @@ fn commit_channel(
 
 pub async fn get_m3u8_from_link(source: Source, wipe: bool) -> Result<()> {
     let user_agent = get_user_agent_from_source(&source)?;
-    let client = reqwest::Client::builder().user_agent(user_agent).build()?;
+    let client = http_client_builder().user_agent(user_agent).build()?;
     let url = source.url.clone().context("Invalid source")?;
     let mut response = client.get(&url).send().await?;
     if !response.status().is_success() {
@@ -185,13 +195,24 @@ pub async fn get_m3u8_from_link(source: Source, wipe: bool) -> Result<()> {
             response.status()
         );
     }
-    let mut file = std::fs::File::create(get_tmp_path())?;
-    while let Some(chunk) = response.chunk().await? {
-        file.write(&chunk)?;
+    let tmp_path = get_tmp_path();
+    let result = async {
+        let mut file = std::fs::File::create(&tmp_path)?;
+        while let Some(chunk) = response.chunk().await? {
+            file.write_all(&chunk)?;
+        }
+        file.flush()?;
+        drop(file);
+        read_m3u8_from_path(source, wipe, &tmp_path)
     }
-    read_m3u8(source, wipe)
+    .await;
+    let _ = std::fs::remove_file(&tmp_path);
+    result
 }
 
+static TMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+/// Unique per call so concurrent refreshes of several M3U links don't overwrite each other
 fn get_tmp_path() -> String {
     let mut path = directories::ProjectDirs::from("dev", "fredol", "open-tv")
         .unwrap()
@@ -200,7 +221,11 @@ fn get_tmp_path() -> String {
     if !path.exists() {
         std::fs::create_dir_all(&path).unwrap();
     }
-    path.push("get.m3u");
+    path.push(format!(
+        "get-{}-{}.m3u",
+        std::process::id(),
+        TMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
     return path.to_string_lossy().to_string();
 }
 
@@ -309,6 +334,11 @@ mod test_m3u {
     };
 
     use super::read_m3u8;
+
+    #[test]
+    fn test_tmp_path_is_unique() {
+        assert_ne!(super::get_tmp_path(), super::get_tmp_path());
+    }
 
     #[test]
     fn test_get_channel_from_lines() {

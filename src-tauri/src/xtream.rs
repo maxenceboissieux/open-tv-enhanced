@@ -11,6 +11,7 @@ use crate::types::Source;
 use crate::types::XtreamStatus;
 use crate::utils::get_local_time;
 use crate::utils::get_user_agent_from_source;
+use crate::utils::http_client_builder;
 use anyhow::anyhow;
 use anyhow::{Context, Result};
 use base64::Engine;
@@ -19,12 +20,12 @@ use chrono::DateTime;
 use chrono::Local;
 use chrono::NaiveDateTime;
 use futures::future::join_all;
-use reqwest::Client;
 use rusqlite::Transaction;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::str::FromStr;
+use std::time::Duration;
 use tokio::join;
 use url::Url;
 
@@ -38,6 +39,7 @@ const GET_VOD_CATEGORIES: &str = "get_vod_categories";
 const GET_EPG: &str = "get_simple_data_table";
 const LIVE_STREAM_EXTENSION: &str = "ts";
 const NO_SEASON_NUMBER: i64 = -9999;
+const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 struct XtreamStream {
@@ -102,14 +104,20 @@ struct XtreamEPG {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 struct XtreamEPGItem {
     id: serde_json::Value,
-    title: String,
-    description: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
     start_timestamp: serde_json::Value,
     stop_timestamp: serde_json::Value,
-    now_playing: u8,
-    has_archive: u8,
-    start: String,
-    end: String,
+    #[serde(default)]
+    now_playing: serde_json::Value,
+    #[serde(default)]
+    has_archive: serde_json::Value,
+    #[serde(default)]
+    start: Option<String>,
+    #[serde(default)]
+    end: Option<String>,
 }
 
 fn build_xtream_url(source: &mut Source) -> Result<Url> {
@@ -181,12 +189,16 @@ pub async fn get_xtream(mut source: Source, wipe: bool) -> Result<()> {
             log::log(format!("{:?}", e.context("Failed to process series")));
             fail_count += 1;
         });
-    if fail_count > 2 {
+    // When refreshing, the source was wiped above: committing after a partial failure
+    // would silently delete a whole category (and its favorites/history)
+    if fail_count > 2 || (wipe && fail_count > 0) {
         match tx.rollback() {
             Ok(_) => {}
             Err(e) => log::log(format!("Failed to rollback tx: {:?}", e)),
         }
-        return Err(anyhow::anyhow!("Too many Xtream requests failed"));
+        return Err(anyhow::anyhow!(
+            "{fail_count} Xtream request(s) failed, see logs for details"
+        ));
     }
     if wipe {
         sql::restore_preserve(&tx, source.id.context("no source id")?, channel_preserve)?;
@@ -200,7 +212,7 @@ async fn get_xtream_http_data<T>(mut url: Url, action: &str, user_agent: &String
 where
     T: serde::de::DeserializeOwned,
 {
-    let client = Client::builder().user_agent(user_agent).build()?;
+    let client = http_client_builder().user_agent(user_agent).build()?;
     url.query_pairs_mut().append_pair("action", action);
     let data = client.get(url).send().await?.json::<T>().await?;
     Ok(data)
@@ -520,7 +532,14 @@ pub async fn get_epg(channel: Channel) -> Result<Vec<EPG>> {
     let current_time = Local::now();
     let mut otv_epgs = Vec::new();
     for item in epg.epg_listings {
-        let item = xtream_epg_to_epg(item, &url, &stream_id)?;
+        // One malformed listing must not hide the whole EPG
+        let item = match xtream_epg_to_epg(item, &url, &stream_id) {
+            Ok(item) => item,
+            Err(e) => {
+                log::log(format!("{:?}", e.context("Skipping invalid EPG listing")));
+                continue;
+            }
+        };
         if is_valid_epg(&item, &current_time)? {
             otv_epgs.push(item);
         }
@@ -536,13 +555,26 @@ fn is_valid_epg(epg: &EPG, now: &DateTime<Local>) -> Result<bool> {
     Ok(true)
 }
 
+fn decode_base64(value: Option<String>) -> String {
+    value
+        .and_then(|v| BASE64_STANDARD.decode(v.trim()).ok())
+        .map(|bytes| String::from_utf8_lossy(&bytes).to_string())
+        .unwrap_or_default()
+}
+
 fn xtream_epg_to_epg(epg: XtreamEPGItem, url: &Url, stream_id: &str) -> Result<EPG> {
     let start_timestamp =
         get_serde_json_i64(&epg.start_timestamp).context("no valid start timestamp")?;
+    let timeshift_url = match (get_serde_json_u64(&epg.has_archive), epg.start, epg.end) {
+        (Some(1), Some(start), Some(end)) => {
+            Some(get_timeshift_url(url.clone(), start, end, stream_id)?)
+        }
+        _ => None,
+    };
     Ok(EPG {
         epg_id: get_serde_json_string(&epg.id).context("no epg id")?,
-        title: String::from_utf8(BASE64_STANDARD.decode(&epg.title)?)?,
-        description: String::from_utf8(BASE64_STANDARD.decode(&epg.description)?)?,
+        title: decode_base64(epg.title),
+        description: decode_base64(epg.description),
         start_time: get_local_time(start_timestamp)?
             .format("%B %d, %H:%M")
             .to_string(),
@@ -552,18 +584,9 @@ fn xtream_epg_to_epg(epg: XtreamEPGItem, url: &Url, stream_id: &str) -> Result<E
         .format("%B %d, %H:%M")
         .to_string(),
         start_timestamp,
-        timeshift_url: if epg.has_archive == 1 {
-            Some(get_timeshift_url(
-                url.clone(),
-                epg.start,
-                epg.end,
-                stream_id,
-            )?)
-        } else {
-            None
-        },
-        has_archive: epg.has_archive == 1,
-        now_playing: epg.now_playing == 1,
+        has_archive: timeshift_url.is_some(),
+        timeshift_url,
+        now_playing: get_serde_json_u64(&epg.now_playing) == Some(1),
     })
 }
 
@@ -595,7 +618,10 @@ fn get_timeshift_url(mut url: Url, start: String, end: String, stream_id: &str) 
 async fn get_status(source: &mut Source) -> Result<(i64, XtreamStatus)> {
     let url = build_xtream_url(source)?;
     let user_agent = get_user_agent_from_source(&source)?;
-    let client = Client::builder().user_agent(user_agent).build()?;
+    let client = http_client_builder()
+        .user_agent(user_agent)
+        .timeout(STATUS_TIMEOUT)
+        .build()?;
     let data = client.get(url).send().await?.json::<XtreamStatus>().await?;
     Ok((source.id.context("no id")?, data))
 }
@@ -614,4 +640,58 @@ pub async fn get_all_expiries() -> Result<HashMap<i64, i64>> {
         })
         .collect();
     Ok(statuses)
+}
+
+#[cfg(test)]
+mod test_xtream {
+    use super::*;
+
+    fn base_url() -> Url {
+        Url::parse("http://provider.local/streaming/timeshift.php").unwrap()
+    }
+
+    #[test]
+    fn test_epg_with_missing_and_invalid_fields() {
+        let item: XtreamEPGItem = serde_json::from_value(serde_json::json!({
+            "id": "42",
+            "title": "not base64 !!",
+            "description": null,
+            "start_timestamp": "1700000000",
+            "stop_timestamp": 1700003600,
+            "now_playing": "1",
+            "has_archive": 1
+        }))
+        .unwrap();
+        let epg = xtream_epg_to_epg(item, &base_url(), "7").unwrap();
+        assert_eq!(epg.epg_id, "42");
+        assert_eq!(epg.title, "");
+        assert_eq!(epg.description, "");
+        assert!(epg.now_playing);
+        // has_archive without start/end can't produce a timeshift url
+        assert!(!epg.has_archive);
+        assert!(epg.timeshift_url.is_none());
+    }
+
+    #[test]
+    fn test_epg_with_archive() {
+        let item: XtreamEPGItem = serde_json::from_value(serde_json::json!({
+            "id": 1,
+            "title": BASE64_STANDARD.encode("News"),
+            "description": BASE64_STANDARD.encode("Daily news"),
+            "start_timestamp": 1700000000,
+            "stop_timestamp": 1700003600,
+            "now_playing": 0,
+            "has_archive": "1",
+            "start": "2023-11-14 22:13:20",
+            "end": "2023-11-14 23:13:20"
+        }))
+        .unwrap();
+        let epg = xtream_epg_to_epg(item, &base_url(), "7").unwrap();
+        assert_eq!(epg.title, "News");
+        assert_eq!(epg.description, "Daily news");
+        assert!(epg.has_archive);
+        let url = epg.timeshift_url.unwrap();
+        assert!(url.contains("duration=60"));
+        assert!(url.contains("stream=7"));
+    }
 }

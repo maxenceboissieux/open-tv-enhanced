@@ -198,7 +198,7 @@ pub struct AppState {
 pub struct NetworkInfo {
     pub port: u16,
     pub local_ips: Vec<String>,
-    pub wan_ip: String,
+    pub wan_ip: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug, Deserialize, Serialize)]
