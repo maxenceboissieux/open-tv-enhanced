@@ -153,7 +153,7 @@ Tables : `sources`, `channels`, `groups`, `settings` (key/value), `channel_http_
 Clés : `mpvParams`, `useStreamingCaching`, `recordingPath`, `defaultView`, `volume`, `refreshOnStart`, `restreamPort`, `enableTrayIcon` (forcé `false` sur Linux), `zoom`, `defaultSort`, `enableHWDEC`, `alwaysAskSave`, `enableGPU`. Ajouter un réglage = const + `get_settings` + `update_settings` + struct `Settings` (`types.rs`) + type dans `web/src/api/types.ts` + UI `features/settings/SettingsPage.tsx`.
 
 ### Raccourcis clavier (`web/src/hooks/use-shortcuts.ts`)
-`Ctrl/Cmd+F` recherche · `Ctrl+A` All · `Ctrl+S` Categories · `Ctrl+D` History · `Ctrl+R` Favorites · `Ctrl+Q/W/E` toggle live/films/séries · flèches = navigation entre tuiles. (Le retour par Échap/Retour arrière de l'ancien front n'a pas été porté.)
+`Ctrl/Cmd+F` recherche · `Ctrl+A` All · `Ctrl+S` Categories · `Ctrl+D` History · `Ctrl+R` Favorites · `Ctrl+Q/W/E` toggle live/films/séries · flèches = navigation entre tuiles. Échap/Retour arrière = retour (`hooks/use-back-key.ts`), F1 = aide (`ShortcutsDialog`).
 
 ---
 

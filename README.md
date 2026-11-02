@@ -105,16 +105,17 @@ The front lives in `web/` (React 19, Vite, TypeScript, Tailwind v4, shadcn/ui). 
 Feel free to submit any kind of feedback by creating a new issue.
 
 ## Hotkeys
-* F1: Help
-* Ctrl + a: Show all channels
-* Ctrl + s: Show categories
-* Ctrl + d: Show favorites
-* Ctrl + f: Search
-* Ctrl + q: Enable/Disable livestreams
-* Ctrl + w: Enable/Disable movies
-* Ctrl + e: Enable/Disable series
-* Backspace/Esc: Go back
-* Arrow keys/Tab/Shift+Tab: Navigation
+* F1: Help (list of shortcuts)
+* Ctrl/Cmd + f: Search
+* Ctrl/Cmd + a: Show all
+* Ctrl/Cmd + s: Show categories
+* Ctrl/Cmd + d: Show history
+* Ctrl/Cmd + r: Show favorites
+* Ctrl + q / w / e: Enable/Disable livestreams / movies / series
+* Arrow keys: Navigation
+* Enter: Play / open
+* Esc/Backspace: Go back
+* Menu / Shift + F10: Actions menu
 
 If you have a tv remote or air mouse that has slightly different bindings for general nav (back, up, down, left, right),
 please open an issue and I will add them if it's feasible. Otherwise, you can still use hwdb to make them match Fred TV's bindings.
