@@ -1,9 +1,10 @@
 // A dash only counts as a separator when surrounded by whitespace ("Sky-Sport" stays intact).
-const PREFIX_RE =
-  /^\s*(?:\|[A-Za-z]{2,4}\||\[[A-Za-z]{2,4}\]|[A-Za-z]{2,4}\s*:|[A-Za-z]{2,4}\s+-(?=\s))\s*/;
+const WRAPPED_RE = /^\s*(?:\|[A-Za-z]{2,4}\||\[[A-Za-z]{2,4}\])\s*/;
+// "FR: x" / "FR - x" only for uppercase codes, and only on live channels ("Dune: Part Two" is a real title).
+const LIVE_RE = /^\s*(?:\|[A-Za-z]{2,4}\||\[[A-Za-z]{2,4}\]|[A-Z]{2,4}\s*:|[A-Z]{2,4}\s+-(?=\s))\s*/;
 
-export function cleanDisplayName(name: string): string {
-  const cleaned = name.replace(PREFIX_RE, "").replace(/\s+/g, " ").trim();
+export function cleanDisplayName(name: string, live = false): string {
+  const cleaned = name.replace(live ? LIVE_RE : WRAPPED_RE, "").replace(/\s+/g, " ").trim();
   return cleaned || name.trim();
 }
 

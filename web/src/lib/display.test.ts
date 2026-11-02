@@ -4,12 +4,22 @@ import { cleanDisplayName, placeholderFor } from "./display";
 describe("cleanDisplayName", () => {
   it("strips country prefixes", () => {
     expect(cleanDisplayName("|Fr| TF1 HD")).toBe("TF1 HD");
-    expect(cleanDisplayName("FR: BFM TV")).toBe("BFM TV");
-    expect(cleanDisplayName("FR - Canal")).toBe("Canal");
+    expect(cleanDisplayName("FR: BFM TV", true)).toBe("BFM TV");
+    expect(cleanDisplayName("FR - Canal", true)).toBe("Canal");
+    expect(cleanDisplayName("UK - BBC One", true)).toBe("BBC One");
     expect(cleanDisplayName("[UK] BBC One")).toBe("BBC One");
   });
   it("handles flexible colon spacing", () => {
-    expect(cleanDisplayName("FR:BFM TV")).toBe("BFM TV");
+    expect(cleanDisplayName("FR:BFM TV", true)).toBe("BFM TV");
+  });
+  it("keeps real titles intact", () => {
+    for (const t of ["Thor: Love and Thunder", "Dune: Part Two", "CSI: Miami", "Tron: Legacy", "Saw - The Final"]) {
+      expect(cleanDisplayName(t)).toBe(t);
+    }
+  });
+  it("only strips colon/dash prefixes for uppercase codes on live channels", () => {
+    expect(cleanDisplayName("Thor: Love and Thunder", true)).toBe("Thor: Love and Thunder");
+    expect(cleanDisplayName("FR: BFM TV")).toBe("FR: BFM TV");
   });
   it("keeps hyphenated names intact", () => {
     expect(cleanDisplayName("Sky-Sport")).toBe("Sky-Sport");

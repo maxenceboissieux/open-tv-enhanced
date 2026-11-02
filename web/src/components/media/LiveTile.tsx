@@ -15,7 +15,7 @@ interface LiveTileProps {
 }
 
 export function LiveTile({ channel, programme, onActivate, menu, focused }: LiveTileProps) {
-  const name = cleanDisplayName(channel.name);
+  const name = cleanDisplayName(channel.name, true);
   const range = programme
     ? programme.end !== undefined
       ? `${formatClock(programme.start)} – ${formatClock(programme.end)}`
