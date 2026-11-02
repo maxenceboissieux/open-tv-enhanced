@@ -49,6 +49,19 @@ pub struct Channel {
     pub has_preferred: Option<bool>,
 }
 
+/// Technical details of one version, as reported by the provider; every field may be missing
+#[derive(Clone, PartialEq, Debug, Deserialize, Serialize, Default)]
+pub struct VersionInfo {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub video_codec: Option<String>,
+    pub audio_codec: Option<String>,
+    pub audio_channels: Option<u32>,
+    pub year: Option<String>,
+    pub genre: Option<String>,
+    pub rating: Option<f32>,
+}
+
 #[derive(Clone, PartialEq, Debug, Deserialize, Serialize, Default)]
 pub struct Season {
     pub id: Option<i64>,

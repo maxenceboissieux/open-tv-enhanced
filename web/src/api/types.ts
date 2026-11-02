@@ -157,6 +157,17 @@ export interface CustomChannelExtraData {
   group: Group | null;
 }
 
+export interface VersionInfo {
+  width: number | null;
+  height: number | null;
+  video_codec: string | null;
+  audio_codec: string | null;
+  audio_channels: number | null;
+  year: string | null;
+  genre: string | null;
+  rating: number | null;
+}
+
 export interface EPG {
   epg_id: string;
   title: string;

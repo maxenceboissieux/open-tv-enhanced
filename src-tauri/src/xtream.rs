@@ -9,6 +9,7 @@ use crate::types::ChannelPreserve;
 use crate::types::EPG;
 use crate::types::Season;
 use crate::types::Source;
+use crate::types::VersionInfo;
 use crate::types::XtreamStatus;
 use crate::utils::get_local_time;
 use crate::utils::get_user_agent_from_source;
@@ -26,6 +27,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::str::FromStr;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use tokio::join;
 use url::Url;
@@ -33,6 +35,7 @@ use url::Url;
 const GET_LIVE_STREAMS: &str = "get_live_streams";
 const GET_VODS: &str = "get_vod_streams";
 const GET_SERIES: &str = "get_series";
+const GET_VOD_INFO: &str = "get_vod_info";
 const GET_SERIES_INFO: &str = "get_series_info";
 const GET_SERIES_CATEGORIES: &str = "get_series_categories";
 const GET_LIVE_STREAM_CATEGORIES: &str = "get_live_categories";
@@ -506,6 +509,88 @@ fn get_serde_json_i64(value: &serde_json::Value) -> Option<i64> {
         .or_else(|| value.as_i64())
 }
 
+static VERSION_INFO_CACHE: LazyLock<Mutex<HashMap<i64, VersionInfo>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Technical details of one version (resolution, codecs, year...) from the provider,
+/// cached for the session by channel id; failures are not cached
+pub async fn get_version_info(channel: Channel) -> Result<VersionInfo> {
+    let id = channel.id;
+    if let Some(cached) = id.and_then(|id| VERSION_INFO_CACHE.lock().ok()?.get(&id).cloned()) {
+        return Ok(cached);
+    }
+    let (action, param, value) = match channel.media_type {
+        media_type::MOVIE => (
+            GET_VOD_INFO,
+            "vod_id",
+            channel.stream_id.context("no stream id")?.to_string(),
+        ),
+        media_type::SERIE => (GET_SERIES_INFO, "series_id", channel.url.context("no url")?),
+        _ => return Err(anyhow!("no version info for this media type")),
+    };
+    let mut source = sql::get_source_from_id(channel.source_id.context("no source id")?)?;
+    let mut url = build_xtream_url(&mut source)?;
+    let user_agent = get_user_agent_from_source(&source)?;
+    url.query_pairs_mut().append_pair(param, &value);
+    let body = get_xtream_http_data::<serde_json::Value>(url, action, &user_agent).await?;
+    let info = parse_version_info(&body, channel.media_type);
+    if let Some(id) = id {
+        if let Ok(mut cache) = VERSION_INFO_CACHE.lock() {
+            cache.insert(id, info.clone());
+        }
+    }
+    Ok(info)
+}
+
+fn get_serde_json_f32(value: &serde_json::Value) -> Option<f32> {
+    value
+        .as_str()
+        .and_then(|val| val.trim().parse::<f32>().ok())
+        .or_else(|| value.as_f64().map(|v| v as f32))
+}
+
+fn get_serde_json_u32(value: &serde_json::Value) -> Option<u32> {
+    get_serde_json_u64(value).and_then(|v| u32::try_from(v).ok())
+}
+
+fn non_empty(value: Option<String>) -> Option<String> {
+    value.filter(|v| !v.is_empty())
+}
+
+/// Reads what the provider says about a movie (`info`) or a series (`info` header plus the
+/// technical stream of the first episode of the lowest season). Every field is optional.
+pub fn parse_version_info(body: &serde_json::Value, media_type: u8) -> VersionInfo {
+    let info = &body["info"];
+    let date_key = if media_type == media_type::SERIE { "releaseDate" } else { "releasedate" };
+    let tech = if media_type == media_type::SERIE {
+        body["episodes"]
+            .as_object()
+            .and_then(|seasons| {
+                seasons
+                    .iter()
+                    .filter_map(|(k, v)| Some((k.trim().parse::<i64>().ok()?, v)))
+                    .min_by_key(|(k, _)| *k)
+            })
+            .map(|(_, episodes)| &episodes[0]["info"])
+            .unwrap_or(&serde_json::Value::Null)
+    } else {
+        info
+    };
+    let (video, audio) = (&tech["video"], &tech["audio"]);
+    VersionInfo {
+        width: get_serde_json_u32(&video["width"]),
+        height: get_serde_json_u32(&video["height"]),
+        video_codec: non_empty(get_serde_json_string(&video["codec_name"])),
+        audio_codec: non_empty(get_serde_json_string(&audio["codec_name"])),
+        audio_channels: get_serde_json_u32(&audio["channels"]),
+        year: get_serde_json_string(&info[date_key])
+            .map(|d| d.chars().take(4).collect::<String>())
+            .filter(|y| !y.is_empty()),
+        genre: non_empty(get_serde_json_string(&info["genre"])),
+        rating: get_serde_json_f32(&info["rating"]),
+    }
+}
+
 fn parse_tmdb(v: &serde_json::Value) -> Option<i64> {
     get_serde_json_i64(v).filter(|id| *id > 0)
 }
@@ -784,5 +869,52 @@ mod http_retry_tests {
         let res: Result<Vec<u32>> = get_xtream_http_data(url, GET_VODS, &"ua".to_string()).await;
         assert!(res.is_err());
         assert_eq!(hits.load(Ordering::SeqCst), 3);
+    }
+
+    use serde_json::json;
+
+    #[test]
+    fn parse_version_info_movie() {
+        let body = json!({"info": {"releasedate": "2024-02-27", "genre": "Science-Fiction, Aventure", "rating": "8.301", "video": {"codec_name": "hevc", "width": 3840, "height": 1600}, "audio": {"codec_name": "eac3", "channels": 6}}});
+        let v = parse_version_info(&body, media_type::MOVIE);
+        assert_eq!(v.height, Some(1600));
+        assert_eq!(v.width, Some(3840));
+        assert_eq!(v.video_codec.as_deref(), Some("hevc"));
+        assert_eq!(v.audio_channels, Some(6));
+        assert_eq!(v.year.as_deref(), Some("2024"));
+        assert_eq!(v.rating, Some(8.301));
+    }
+
+    #[test]
+    fn parse_version_info_movie_without_tech() {
+        let body = json!({"info": {"releasedate": "2021-09-15", "genre": "SF"}});
+        let v = parse_version_info(&body, media_type::MOVIE);
+        assert_eq!((v.width, v.height, v.video_codec, v.audio_codec, v.audio_channels), (None, None, None, None, None));
+        assert_eq!(v.year.as_deref(), Some("2021"));
+        assert_eq!(v.genre.as_deref(), Some("SF"));
+    }
+
+    #[test]
+    fn parse_version_info_series() {
+        let body = json!({
+            "info": {"releaseDate": "2020-08-14", "genre": "Comédie / Drame", "rating": "9"},
+            "episodes": {
+                "2": [{"info": {"video": {"height": 1080}}}],
+                "1": [{"info": {"video": {"codec_name": "h264", "width": 720, "height": 404}, "audio": {"codec_name": "aac", "channels": 2}}}]
+            }
+        });
+        let v = parse_version_info(&body, media_type::SERIE);
+        assert_eq!(v.height, Some(404));
+        assert_eq!(v.year.as_deref(), Some("2020"));
+        assert_eq!(v.audio_channels, Some(2));
+        assert_eq!(v.rating, Some(9.0));
+    }
+
+    #[test]
+    fn parse_version_info_garbage() {
+        for mt in [media_type::MOVIE, media_type::SERIE] {
+            assert_eq!(parse_version_info(&json!([]), mt), VersionInfo::default());
+            assert_eq!(parse_version_info(&json!({"info": []}), mt), VersionInfo::default());
+        }
     }
 }

@@ -13,10 +13,14 @@ import type {
   NetworkInfo,
   Settings,
   Source,
+  VersionInfo,
 } from "./types";
 
 export const api = {
   search: (filters: Filters) => invoke<Channel[]>("search", { filters }),
+  getVersions: (filters: Filters, tmdb: number) =>
+    invoke<Channel[]>("get_versions", { filters, tmdb }),
+  getVersionInfo: (channel: Channel) => invoke<VersionInfo>("get_version_info", { channel }),
   bulkUpdate: (filters: Filters, action: BulkAction) =>
     invoke<void>("bulk_update", { filters, action }),
   getCountries: (sourceIds: number[], mediaTypes: number[]) =>
@@ -49,6 +53,7 @@ export const api = {
   favorite: (channelId: number) => invoke<void>("favorite_channel", { channelId }),
   unfavorite: (channelId: number) => invoke<void>("unfavorite_channel", { channelId }),
   hideChannel: (id: number, hidden: boolean) => invoke<void>("hide_channel", { id, hidden }),
+  hideChannels: (ids: number[]) => invoke<void>("hide_channels", { ids }),
   hideGroup: (id: number, hidden: boolean) => invoke<void>("hide_group", { id, hidden }),
   addLastWatched: (id: number) => invoke<void>("add_last_watched", { id }),
   removeFromHistory: (id: number) => invoke<void>("remove_from_history", { id }),

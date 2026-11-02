@@ -1302,6 +1302,52 @@ pub fn hide_channel(channel_id: i64, hidden: bool) -> Result<()> {
     Ok(())
 }
 
+/// Every visible version of one title (same filters as the grid, plus the tmdb id), in
+/// provider order, ungrouped and unpaginated. `has_preferred` flags the versions whose
+/// language satisfies the preferred one.
+fn get_versions_on(conn: &rusqlite::Connection, filters: Filters, tmdb: i64) -> Result<Vec<Channel>> {
+    let media_types = filters.media_types.clone().context("no media types")?;
+    let (conditions, mut params) = channel_conditions(conn, &filters, &media_types)?;
+    params.push(Box::new(tmdb));
+    let preferred = filters.preferred_version.as_deref().unwrap_or("");
+    let channels = conn
+        .prepare(&format!(
+            "SELECT * FROM channels\nWHERE {conditions}\nAND tmdb = ?\nORDER BY id"
+        ))?
+        .query_map(params_from_iter(params), row_to_channel)?
+        .filter_map(Result::ok)
+        .map(|c| Channel {
+            has_preferred: Some(versions::satisfies(preferred, c.lang.as_deref().unwrap_or(""))),
+            ..c
+        })
+        .collect();
+    Ok(channels)
+}
+
+pub fn get_versions(filters: Filters, tmdb: i64) -> Result<Vec<Channel>> {
+    let conn = get_conn()?;
+    get_versions_on(&conn, filters, tmdb)
+}
+
+pub fn hide_channels(ids: &[i64]) -> Result<()> {
+    let conn = get_conn()?;
+    hide_channels_on(&conn, ids)
+}
+
+fn hide_channels_on(conn: &rusqlite::Connection, ids: &[i64]) -> Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    conn.execute(
+        &format!(
+            "UPDATE channels SET hidden = 1 WHERE id IN ({})",
+            generate_placeholders(ids.len())
+        ),
+        params_from_iter(ids),
+    )?;
+    Ok(())
+}
+
 pub fn hide_group(group_id: i64, hidden: bool) -> Result<()> {
     let sql = get_conn()?;
     sql.execute(
@@ -2276,6 +2322,37 @@ mod tests {
         assert_eq!(find(&rows, "Solo B").versions, Some(1));
         let titles: Vec<_> = rows.iter().map(|c| c.title.clone().unwrap()).collect();
         assert_eq!(titles, ["Dune", "Solo A", "Solo B", "Ted Lasso"]);
+    }
+
+    #[test]
+    fn get_versions_lists_filtered_versions() {
+        let conn = grouping_db();
+        let names = |f: Filters, tmdb| -> Vec<String> {
+            get_versions_on(&conn, f, tmdb).unwrap().into_iter().map(|c| c.name).collect()
+        };
+        let fr = Filters { country: Some("FR".into()), ..series_filters() };
+        assert_eq!(names(fr, 97546), ["Ted Lasso_fr", "Ted Lasso-fr"]);
+        assert_eq!(names(series_filters(), 97546).len(), 3);
+        assert_eq!(names(series_filters(), 1), ["Dune_fr"]);
+        let rows = get_versions_on(
+            &conn,
+            Filters { preferred_version: Some("VO".into()), ..series_filters() },
+            97546,
+        )
+        .unwrap();
+        for c in &rows {
+            assert_eq!(c.has_preferred, Some(c.name == "Ted Lasso_eng"), "{}", c.name);
+        }
+    }
+
+    #[test]
+    fn hide_channels_hides_only_given_ids() {
+        let conn = grouping_db();
+        hide_channels_on(&conn, &[1, 2]).unwrap();
+        let rows = search_on(&conn, series_filters()).unwrap();
+        assert_eq!(find(&rows, "Ted Lasso").versions, Some(1));
+        assert_eq!(find(&rows, "Dune").versions, Some(1));
+        assert_eq!(rows.len(), 4);
     }
 
     #[test]

@@ -73,6 +73,9 @@ pub fn run() {
             get_xtream,
             refresh_source,
             get_episodes,
+            get_versions,
+            get_version_info,
+            hide_channels,
             favorite_channel,
             unfavorite_channel,
             source_name_exists,
@@ -288,6 +291,23 @@ fn get_countries(
 #[tauri::command(async)]
 fn search(filters: Filters) -> Result<Vec<Channel>, String> {
     sql::search(filters).map_err(map_err_frontend)
+}
+
+#[tauri::command(async)]
+fn get_versions(filters: Filters, tmdb: i64) -> Result<Vec<Channel>, String> {
+    sql::get_versions(filters, tmdb).map_err(map_err_frontend)
+}
+
+#[tauri::command(async)]
+async fn get_version_info(channel: Channel) -> Result<types::VersionInfo, String> {
+    xtream::get_version_info(channel)
+        .await
+        .map_err(map_err_frontend)
+}
+
+#[tauri::command(async)]
+fn hide_channels(ids: Vec<i64>) -> Result<(), String> {
+    sql::hide_channels(&ids).map_err(map_err_frontend)
 }
 
 #[tauri::command(async)]
