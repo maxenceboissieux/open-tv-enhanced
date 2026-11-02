@@ -1,4 +1,4 @@
-import { Outlet, type RouteObject } from "react-router";
+import { Outlet, ScrollRestoration, type RouteObject } from "react-router";
 import { ErrorDialog } from "@/components/layout/ErrorDialog";
 import { AppShell } from "@/components/layout/AppShell";
 import { BrowsePage } from "@/features/browse/BrowsePage";
@@ -11,6 +11,7 @@ function Root() {
   return (
     <>
       <Outlet />
+      <ScrollRestoration />
       <Toaster />
       <ErrorDialog />
     </>
