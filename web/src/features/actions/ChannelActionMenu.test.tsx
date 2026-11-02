@@ -52,13 +52,13 @@ it("copies the URL from the context menu", async () => {
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("http://m"));
 });
 
-it("favorites and invalidates search/home queries", async () => {
+it("favorites by patching the cache instead of invalidating every page", async () => {
   const spy = setup();
   fireEvent.contextMenu(screen.getByText("card"));
   fireEvent.click(await screen.findByText("Ajouter à ma liste"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("favorite_channel", { channelId: 5 }));
-  await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ["home"] }));
-  expect(spy).toHaveBeenCalledWith({ queryKey: ["search"] });
+  expect(spy).not.toHaveBeenCalledWith({ queryKey: ["search"] });
+  expect(spy).not.toHaveBeenCalledWith({ queryKey: ["home"] });
 });
 
 it("shows the playing indicator while playing", () => {

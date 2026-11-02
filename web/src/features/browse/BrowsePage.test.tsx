@@ -218,4 +218,16 @@ describe("MediaGrid infinite scroll", () => {
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
     expect(card).toHaveFocus();
   });
+
+  it("favoriting a card updates it without refetching the list", async () => {
+    renderAt("/series");
+    const card = await screen.findByRole("button", { name: "Ma Série" });
+    const before = calls("search").length;
+    fireEvent.contextMenu(card);
+    fireEvent.click(await screen.findByText("Ajouter à ma liste"));
+    await waitFor(() => expect(calls("favorite_channel")).toHaveLength(1));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Ma Série" }));
+    expect(await screen.findByText("Retirer de ma liste")).toBeInTheDocument();
+    expect(calls("search")).toHaveLength(before);
+  });
 });

@@ -126,7 +126,7 @@ describe("HomePage", () => {
     expect(await screen.findByText("Le Journal")).toBeInTheDocument();
   });
 
-  it("toggles the hero favorite then refreshes home queries", async () => {
+  it("toggles the hero favorite by patching the cached rows", async () => {
     const movie = { ...live, id: 9, name: "Un Film", media_type: MediaType.Movie, image: "http://x/y.png", favorite: false };
     mockSearch((f) => (f.view_type === ViewType.All && f.media_types?.[0] === MediaType.Movie ? [movie] : f.view_type === ViewType.Favorites && f.media_types?.length === 2 ? [movie] : []));
     renderHome();
@@ -135,7 +135,8 @@ describe("HomePage", () => {
     const before = searchCalls();
     fireEvent.click(btn);
     await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("favorite_channel", { channelId: 9 }));
-    await waitFor(() => expect(searchCalls()).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Ma liste/ })).toHaveAttribute("aria-pressed", "true"));
+    expect(searchCalls()).toBe(before);
   });
 
   it("navigates with arrow keys from the hero into the rows and between rows", async () => {

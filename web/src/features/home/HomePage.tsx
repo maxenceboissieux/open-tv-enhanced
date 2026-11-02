@@ -13,6 +13,7 @@ import { PosterCard } from "@/components/media/PosterCard";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChannelActionMenu } from "@/features/actions/ChannelActionMenu";
+import { patchCachedChannel } from "@/features/actions/cache-patch";
 import { useActivateChannel } from "@/features/browse/use-activate-channel";
 import { useNowPlaying } from "@/hooks/use-now-playing";
 import { reportError } from "@/lib/errors";
@@ -92,7 +93,7 @@ export function HomePage() {
   const toggleList = async (c: Channel) => {
     try {
       await (c.favorite ? api.unfavorite(c.id as number) : api.favorite(c.id as number));
-      await queryClient.invalidateQueries({ queryKey: ["home"] });
+      patchCachedChannel(queryClient, c, c.favorite ? "unfavorite" : "favorite");
     } catch (e) {
       reportError(e);
     }

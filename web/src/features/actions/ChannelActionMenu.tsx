@@ -26,6 +26,7 @@ import { useDownloadsStore } from "@/store/downloads-store";
 import { usePlaybackStore } from "@/store/playback-store";
 import { ACTION_LABELS, getAvailableActions, type ActionId } from "./channel-actions";
 import { openDialog } from "./dialogs";
+import { patchCachedChannel } from "./cache-patch";
 import { usePlay } from "./use-play";
 
 interface ChannelActionMenuProps {
@@ -79,31 +80,31 @@ function useChannelActions(channel: Channel, requestDeleteGroup: () => void) {
   const handlers: Record<ActionId, () => Promise<void> | void> = {
     removeFromHistory: async () => {
       await api.removeFromHistory(channel.id as number);
-      await refresh();
+      patchCachedChannel(queryClient, channel, "removeFromHistory");
       toast.success(`« ${channel.name} » retiré de l'historique`);
     },
     favorite: async () => {
       await api.favorite(channel.id as number);
-      await refresh();
+      patchCachedChannel(queryClient, channel, "favorite");
       toast.success(`« ${channel.name} » ajouté à ma liste`);
     },
     unfavorite: async () => {
       await api.unfavorite(channel.id as number);
-      await refresh();
+      patchCachedChannel(queryClient, channel, "unfavorite");
       toast.success(`« ${channel.name} » retiré de ma liste`);
     },
     hide: async () => {
       const id = channel.id as number;
       if (isGroup) await api.hideGroup(id, true);
       else await api.hideChannel(id, true);
-      await refresh();
+      patchCachedChannel(queryClient, channel, "hide");
       toast.success(`« ${channel.name} » masqué`);
     },
     unhide: async () => {
       const id = channel.id as number;
       if (isGroup) await api.hideGroup(id, false);
       else await api.hideChannel(id, false);
-      await refresh();
+      patchCachedChannel(queryClient, channel, "unhide");
       toast.success(`« ${channel.name} » affiché`);
     },
     record: () => play(channel, { record: true }),
