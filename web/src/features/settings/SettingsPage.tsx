@@ -34,9 +34,15 @@ const SORT_OPTIONS = [
   { value: SortType.Provider, label: "Ordre du fournisseur" },
 ];
 
+const PREFERRED_VERSION_OPTIONS = [
+  { value: "none", label: "Aucune" },
+  { value: "VF", label: "VF" },
+  { value: "VO", label: "VO (VOSTFR, multi-sous-titres ou anglais)" },
+];
+
 const BLANK: Settings = {
   recording_path: null, mpv_params: null, use_stream_caching: null, default_view: null, volume: null,
-  refresh_on_start: null, restream_port: null, enable_tray_icon: null, zoom: null, default_sort: null,
+  refresh_on_start: null, restream_port: null, enable_tray_icon: null, zoom: null, default_sort: null, preferred_version: null,
   enable_hwdec: null, always_ask_save: null, enable_gpu: null,
 };
 
@@ -259,6 +265,20 @@ export function SettingsPage() {
             <SelectContent>
               {SORT_OPTIONS.map((o) => (
                 <SelectItem key={o.value} value={String(o.value)}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Row>
+        <Row label="Version préférée">
+          <Select value={draft.preferred_version ?? "none"} onValueChange={(v) => update({ preferred_version: v === "none" ? null : v })}>
+            <SelectTrigger disabled={off} aria-label="Version préférée" className="w-64">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PREFERRED_VERSION_OPTIONS.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
                   {o.label}
                 </SelectItem>
               ))}

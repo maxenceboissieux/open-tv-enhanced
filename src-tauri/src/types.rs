@@ -117,6 +117,8 @@ pub struct Settings {
     pub enable_tray_icon: Option<bool>,
     pub zoom: Option<u16>,
     pub default_sort: Option<u8>,
+    #[serde(default)]
+    pub preferred_version: Option<String>,
     pub enable_hwdec: Option<bool>,
     pub always_ask_save: Option<bool>,
     pub enable_gpu: Option<bool>,

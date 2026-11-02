@@ -18,7 +18,7 @@ const source = {
 };
 const baseSettings: Settings = {
   recording_path: null, mpv_params: null, use_stream_caching: null, default_view: 0, volume: null, refresh_on_start: false,
-  restream_port: null, enable_tray_icon: null, zoom: null, default_sort: null, enable_hwdec: null, always_ask_save: null, enable_gpu: null,
+  restream_port: null, enable_tray_icon: null, zoom: null, default_sort: null, preferred_version: null, enable_hwdec: null, always_ask_save: null, enable_gpu: null,
 };
 
 function mockBackend(opts: { sources: unknown[]; settings?: Partial<typeof baseSettings> }) {

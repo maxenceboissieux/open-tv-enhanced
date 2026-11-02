@@ -93,6 +93,7 @@ export interface Settings {
   enable_tray_icon: boolean | null;
   zoom: number | null;
   default_sort: number | null;
+  preferred_version: string | null;
   enable_hwdec: boolean | null;
   always_ask_save: boolean | null;
   enable_gpu: boolean | null;

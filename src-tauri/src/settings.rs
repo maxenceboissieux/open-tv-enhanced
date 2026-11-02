@@ -15,6 +15,7 @@ pub const RESTREAM_PORT: &str = "restreamPort";
 pub const ENABLE_TRAY_ICON: &str = "enableTrayIcon";
 pub const ZOOM: &str = "zoom";
 pub const DEFAULT_SORT: &str = "defaultSort";
+pub const PREFERRED_VERSION: &str = "preferredVersion";
 pub const ENABLE_HWDEC: &str = "enableHWDEC";
 pub const ALWAYS_ASK_SAVE: &str = "alwaysAskSave";
 pub const ENABLE_GPU: &str = "enableGPU";
@@ -36,6 +37,10 @@ pub fn get_settings() -> Result<Settings> {
         },
         zoom: map.get(ZOOM).and_then(|s| s.parse().ok()),
         default_sort: map.get(DEFAULT_SORT).and_then(|s| s.parse().ok()),
+        preferred_version: map
+            .get(PREFERRED_VERSION)
+            .filter(|s| matches!(s.as_str(), "VF" | "VO"))
+            .cloned(),
         enable_hwdec: map.get(ENABLE_HWDEC).and_then(|s| s.parse().ok()),
         always_ask_save: map.get(ALWAYS_ASK_SAVE).and_then(|s| s.parse().ok()),
         enable_gpu: map.get(ENABLE_GPU).and_then(|s| s.parse().ok()),
@@ -44,7 +49,7 @@ pub fn get_settings() -> Result<Settings> {
 }
 
 pub fn update_settings(settings: Settings) -> Result<()> {
-    let mut map: HashMap<String, Option<String>> = HashMap::with_capacity(13);
+    let mut map: HashMap<String, Option<String>> = HashMap::with_capacity(14);
 
     map.insert(MPV_PARAMS.to_string(), settings.mpv_params);
 
@@ -81,6 +86,8 @@ pub fn update_settings(settings: Settings) -> Result<()> {
     if let Some(sort) = settings.default_sort {
         map.insert(DEFAULT_SORT.to_string(), Some(sort.to_string()));
     }
+    // Always written so that choosing "Aucune" (None) clears the stored value.
+    map.insert(PREFERRED_VERSION.to_string(), settings.preferred_version);
     if let Some(hwdec) = settings.enable_hwdec {
         map.insert(ENABLE_HWDEC.to_string(), Some(hwdec.to_string()));
     }

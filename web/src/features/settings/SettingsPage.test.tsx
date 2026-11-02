@@ -14,7 +14,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.f
 
 const settings: Settings = {
   recording_path: null, mpv_params: null, use_stream_caching: null, default_view: null, volume: null,
-  refresh_on_start: null, restream_port: null, enable_tray_icon: null, zoom: null, default_sort: null,
+  refresh_on_start: null, restream_port: null, enable_tray_icon: null, zoom: null, default_sort: null, preferred_version: null,
   enable_hwdec: null, always_ask_save: null, enable_gpu: null,
 };
 
@@ -178,6 +178,31 @@ it("validates the restream port before saving", async () => {
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("update_settings", {
       settings: expect.objectContaining({ restream_port: 8080 }),
+    }),
+  );
+});
+
+it("saves the preferred version", async () => {
+  // Radix Select relies on pointer-capture and scrollIntoView, absent from jsdom.
+  Element.prototype.hasPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+  Element.prototype.scrollIntoView = vi.fn();
+  renderPage();
+  const select = screen.getByRole("combobox", { name: "Version préférée" });
+  expect(select).toHaveTextContent("Aucune");
+  await userEvent.click(select);
+  expect(await screen.findByRole("option", { name: "VF" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("option", { name: "VO (VOSTFR, multi-sous-titres ou anglais)" }));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("update_settings", {
+      settings: expect.objectContaining({ preferred_version: "VO" }),
+    }),
+  );
+  await userEvent.click(screen.getByRole("combobox", { name: "Version préférée" }));
+  await userEvent.click(await screen.findByRole("option", { name: "Aucune" }));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenLastCalledWith("update_settings", {
+      settings: expect.objectContaining({ preferred_version: null }),
     }),
   );
 });
