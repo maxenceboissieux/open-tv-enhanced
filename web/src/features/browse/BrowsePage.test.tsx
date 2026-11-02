@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
-import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MediaType, type Channel } from "@/api/types";
 import { reportError } from "@/lib/errors";
@@ -31,6 +31,11 @@ function Where() {
   return <div data-testid="where">{l.pathname}</div>;
 }
 
+function Back() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate(-1)}>back</button>;
+}
+
 function renderAt(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -39,7 +44,7 @@ function renderAt(path: string) {
         <Where />
         <Routes>
           <Route path="/series" element={<BrowsePage kind="series" />} />
-          <Route path="/browse/series/:sourceId/:seriesId" element={<><BrowsePage kind="series-seasons" /><Link to="/series">seasons</Link></>} />
+          <Route path="/browse/series/:sourceId/:seriesId" element={<><BrowsePage kind="series-seasons" /><Link to="/series">seasons</Link><Back /></>} />
           <Route path="/browse/category/:groupId" element={<BrowsePage kind="category" />} />
           <Route path="/browse/x/:sourceId/:seriesId" element={<Link to="/series">seasons</Link>} />
         </Routes>
@@ -89,6 +94,25 @@ describe("BrowsePage", () => {
     });
     const withQuery = calls("search").filter((c) => (c[1] as never as { filters: { query: string } }).filters.query === "tf1");
     expect(withQuery).toHaveLength(1);
+  });
+
+  it("restores the text filter, sort and keywords after going back from a series", async () => {
+    renderAt("/series");
+    fireEvent.change(screen.getByLabelText("Filtrer"), { target: { value: "lasso" } });
+    fireEvent.click(screen.getByRole("switch", { name: "Mots-clés" }));
+    await waitFor(() =>
+      expect(calls("search").some((c) => (c[1] as { filters: { query: string; use_keywords: boolean } }).filters.query === "lasso")).toBe(true),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Ma Série" }));
+    await screen.findByText("back");
+    const before = calls("search").length;
+    fireEvent.click(screen.getByText("back"));
+    expect(await screen.findByLabelText("Filtrer")).toHaveValue("lasso");
+    expect(screen.getByRole("switch", { name: "Mots-clés" })).toBeChecked();
+    expect(await screen.findByRole("button", { name: "Ma Série" })).toBeInTheDocument();
+    for (const c of calls("search").slice(before)) {
+      expect((c[1] as { filters: object }).filters).toMatchObject({ query: "lasso", use_keywords: true, media_types: [MediaType.Serie] });
+    }
   });
 
   it("still navigates when get_episodes fails, without caching", async () => {

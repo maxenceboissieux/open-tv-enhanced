@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -56,16 +56,30 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
   const queryClient = useQueryClient();
   const enabledSourceIds = useAppStore(useShallow((s) => s.enabledSourceIds()));
   const defaultSort = useAppStore((s) => s.settings?.default_sort);
-  const [sort, setSortState] = useState<SortType>((defaultSort ?? 0) as SortType);
-  const sortTouched = useRef(false);
-  const setSort = (s: SortType) => {
-    sortTouched.current = true;
-    setSortState(s);
-  };
-  useEffect(() => {
-    if (!sortTouched.current) setSortState((defaultSort ?? 0) as SortType);
-  }, [defaultSort]);
-  const [useKeywords, setUseKeywords] = useState(false);
+  // Text filter, sort and keywords live in the URL so going back (from a series, a category…)
+  // restores them with the history entry
+  const sortParam = Number(sp.get("sort") ?? NaN);
+  const sort = ([SortType.Provider, SortType.AlphabeticalAsc, SortType.AlphabeticalDesc] as number[]).includes(sortParam)
+    ? (sortParam as SortType)
+    : ((defaultSort ?? 0) as SortType);
+  const useKeywords = sp.get("kw") === "1";
+  const localQuery = sp.get("filter") ?? "";
+  const setParam = useCallback(
+    (key: string, value: string | null) =>
+      setSp(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (value == null || value === "") next.delete(key);
+          else next.set(key, value);
+          return next;
+        },
+        { replace: true },
+      ),
+    [setSp],
+  );
+  const setSort = (s: SortType) => setParam("sort", String(s));
+  const setUseKeywords = (v: boolean) => setParam("kw", v ? "1" : null);
+  const setLocalQuery = useCallback((q: string) => setParam("filter", q), [setParam]);
   // Each of live/movies/series keeps its own country (BrowseView remounts per pathname)
   const countryPage = kind === "live" || kind === "movies" || kind === "series" ? kind : null;
   const [country, setCountryState] = useState(() => (countryPage ? loadPageCountry(countryPage) : null));
@@ -73,7 +87,6 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
     setCountryState(c);
     if (countryPage) savePageCountry(countryPage, c);
   };
-  const [localQuery, setLocalQuery] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
 
   const tab = TABS.includes(sp.get("tab") as MyListTab) ? (sp.get("tab") as MyListTab) : "favorites";
@@ -133,17 +146,6 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
     if (isFetchNextPageError) void fetchNextPage();
     else void refetch();
   }, [isFetchNextPageError, fetchNextPage, refetch]);
-
-  const setParam = (key: string, value: string | null, replace = true) =>
-    setSp(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        if (value == null) next.delete(key);
-        else next.set(key, value);
-        return next;
-      },
-      { replace },
-    );
 
   const q = sp.get("q") ?? "";
   const title =
