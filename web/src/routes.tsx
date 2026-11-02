@@ -3,11 +3,11 @@ import { ErrorDialog } from "@/components/layout/ErrorDialog";
 import { AppShell } from "@/components/layout/AppShell";
 import { BrowsePage } from "@/features/browse/BrowsePage";
 import { HomePage } from "@/features/home/HomePage";
+import { SetupPage } from "@/features/sources/SetupPage";
 import { Toaster } from "@/components/ui/sonner";
 
 const placeholder = (name: string) => () => <div className="p-6">{name}</div>;
 
-const Setup = placeholder("Configuration");
 const SettingsPage = placeholder("Réglages");
 
 function Root() {
@@ -24,7 +24,7 @@ export const routes: RouteObject[] = [
   {
     element: <Root />,
     children: [
-      { path: "/setup", element: <Setup /> },
+      { path: "/setup", element: <SetupPage /> },
       {
         element: <AppShell />,
         children: [
