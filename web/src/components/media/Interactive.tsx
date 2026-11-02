@@ -60,7 +60,7 @@ export function ProgressBar({ progress, className }: { progress: number; classNa
       aria-valuenow={pct}
       className={cn("h-[3px] overflow-hidden rounded-sm bg-white/20", className)}
     >
-      <i className="block h-full bg-gradient-to-r from-red-500 to-orange-500" style={{ width: `${pct}%` }} />
+      <i className="block h-full bg-gradient-to-r from-primary to-accent" style={{ width: `${pct}%` }} />
     </div>
   );
 }
