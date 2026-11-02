@@ -1,0 +1,382 @@
+//! Version heuristics: providers publish the same movie or series several times, with the
+//! language and quality hidden in the name (`Ted Lasso_fr`, `FR -4K Dune - 2021-4k`) or in the
+//! category prefix. These pure functions turn that into a language label, a 4K flag and a clean
+//! title.
+
+use crate::country::country_code;
+
+const FRANCOPHONE: [&str; 4] = ["FR", "BE", "CH", "CA"];
+const PLATFORMS: [&str; 3] = ["hbo", "osn", "nf"];
+const QUALITY_TOKENS: [&str; 4] = ["4k", "4kl", "uhd", "ᵁᴴᴰ"];
+const SUBTITLE_MARKERS: [&str; 4] = ["sub", "vostfr", "vost", "vose"];
+/// Name markers read as a language. Deliberately a closed list: "Spider-Man" or "Plug-ins"
+/// must not turn into a language.
+const LANGUAGES: [&str; 33] = [
+    "fr", "vf", "vff", "french", "en", "eng", "esp", "es", "de", "it", "pl", "tr", "ar", "pt",
+    "nl", "ru", "in", "gr", "ro", "sv", "fi", "hu", "cz", "sk", "bg", "hr", "sr", "sl", "jp",
+    "ko", "zh", "fa", "ur",
+];
+
+fn is_language(marker: &str) -> bool {
+    LANGUAGES.contains(&marker)
+}
+
+fn is_uhd_token(token: &str) -> bool {
+    QUALITY_TOKENS.contains(&token.to_lowercase().as_str())
+}
+
+/// Runs of alphanumeric characters, as (start, end) char indexes
+fn word_runs(chars: &[char]) -> Vec<(usize, usize)> {
+    let mut runs = Vec::new();
+    let mut start = None;
+    for (i, c) in chars.iter().enumerate() {
+        match (c.is_alphanumeric(), start) {
+            (true, None) => start = Some(i),
+            (false, Some(s)) => {
+                runs.push((s, i));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(s) = start {
+        runs.push((s, chars.len()));
+    }
+    runs
+}
+
+pub fn is_uhd(name: &str) -> bool {
+    let chars: Vec<char> = name.chars().collect();
+    word_runs(&chars)
+        .into_iter()
+        .any(|(s, e)| is_uhd_token(&chars[s..e].iter().collect::<String>()))
+}
+
+fn collapse_spaces(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn remove_quality(name: &str) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    let mut drop = vec![false; chars.len()];
+    for (s, e) in word_runs(&chars) {
+        if is_uhd_token(&chars[s..e].iter().collect::<String>()) {
+            drop[s..e].iter_mut().for_each(|d| *d = true);
+        }
+    }
+    let kept: String = chars
+        .iter()
+        .zip(&drop)
+        .filter(|(_, d)| !**d)
+        .map(|(c, _)| *c)
+        .collect();
+    collapse_spaces(&kept.replace("( )", "").replace("()", ""))
+}
+
+/// Strips leading `XX - ` prefixes (language or platform). Returns the rest and the first
+/// language code met, lowercased.
+fn strip_prefixes(name: &str) -> (String, Option<String>) {
+    let mut s = name.to_string();
+    let mut lang = None;
+    loop {
+        let up = s.chars().take_while(|c| c.is_ascii_uppercase()).count();
+        if !(2..=3).contains(&up) {
+            break;
+        }
+        let rest = &s[up..];
+        let after_ws = rest.trim_start();
+        if after_ws.len() == rest.len() || !after_ws.starts_with('-') {
+            break;
+        }
+        let after_dash = &after_ws[1..];
+        let body = after_dash.trim_start();
+        if body.len() == after_dash.len() && !body.is_empty() {
+            break;
+        }
+        let code = s[..up].to_lowercase();
+        if PLATFORMS.contains(&code.as_str()) {
+            // Platform names are stripped but never read as a language
+        } else if is_language(&code) {
+            lang.get_or_insert(code);
+        } else {
+            break;
+        }
+        s = body.to_string();
+    }
+    (s, lang)
+}
+
+fn ends_with_ci(s: &str, pattern: &str) -> bool {
+    let mut it = s.chars().rev();
+    pattern.chars().rev().all(|p| {
+        it.next()
+            .is_some_and(|c| c.to_lowercase().eq(p.to_lowercase()))
+    })
+}
+
+/// Strips trailing language, subtitle and multi-subtitle markers. Returns the rest and the
+/// rightmost language code met, lowercased.
+fn strip_suffixes(name: &str) -> (String, Option<String>) {
+    let mut s = name.to_string();
+    let mut lang = None;
+    loop {
+        s.truncate(s.trim_end_matches([' ', '-', '_', '.', '|']).len());
+        if let Some(p) = ["multi-s", "multisub", "multi sub"]
+            .iter()
+            .find(|p| ends_with_ci(&s, p))
+        {
+            s.truncate(s.len() - p.len());
+            continue;
+        }
+        let run_len = s
+            .chars()
+            .rev()
+            .take_while(|c| c.is_ascii_alphabetic())
+            .count();
+        if run_len == 0 {
+            break;
+        }
+        let before = &s[..s.len() - run_len];
+        let run = &s[s.len() - run_len..];
+        let marker = run.to_lowercase();
+        let is_sub = SUBTITLE_MARKERS.contains(&marker.as_str());
+        if !is_sub && !is_language(&marker) {
+            break;
+        }
+        let sep_ok = match before.chars().last() {
+            Some('_' | '-' | '.') => true,
+            // A bare space is only a separator for subtitle markers or, in capitals, right
+            // after a parenthesized year ("Ted Lasso (2020) DE")
+            Some(c) if c.is_whitespace() => {
+                is_sub
+                    || (before.trim_end().ends_with(')')
+                        && run.chars().all(|c| c.is_ascii_uppercase()))
+            }
+            _ => false,
+        };
+        if !sep_ok {
+            break;
+        }
+        if !is_sub {
+            lang = Some(marker);
+        }
+        s.truncate(before.len());
+    }
+    (s, lang)
+}
+
+/// Title without prefixes and suffixes (year not yet parenthesized), and the language marker
+fn analyze(name: &str) -> (String, Option<String>) {
+    let cleaned = remove_quality(name);
+    let (without_prefix, prefix_lang) = strip_prefixes(&cleaned);
+    let (title, suffix_lang) = strip_suffixes(&without_prefix);
+    (collapse_spaces(&title), suffix_lang.or(prefix_lang))
+}
+
+/// ` - 2021` and ` | 2021` at the end become ` (2021)`
+fn parenthesize_year(title: &str) -> String {
+    let chars: Vec<char> = title.chars().collect();
+    let n = chars.len();
+    if n > 7
+        && chars[n - 4..].iter().all(|c| c.is_ascii_digit())
+        && chars[n - 5] == ' '
+        && matches!(chars[n - 6], '-' | '|')
+        && chars[n - 7] == ' '
+    {
+        let head: String = chars[..n - 7].iter().collect();
+        let year: String = chars[n - 4..].iter().collect();
+        return format!("{} ({year})", head.trim_end());
+    }
+    title.to_string()
+}
+
+pub fn clean_title(name: &str) -> String {
+    let (title, _) = analyze(name);
+    if title.is_empty() {
+        return name.trim().to_string();
+    }
+    parenthesize_year(&title)
+}
+
+/// Whole-word match (the next letter must not continue the word) in a lowercase name
+fn contains_bounded(lower: &str, marker: &str) -> bool {
+    lower.match_indices(marker).any(|(i, _)| {
+        !lower[i + marker.len()..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic())
+    })
+}
+
+fn marker_label(marker: &str) -> String {
+    match marker {
+        "fr" | "vf" | "vff" | "french" => "VF".to_string(),
+        "en" | "eng" => "VO EN".to_string(),
+        "esp" => "ES".to_string(),
+        other => other.to_uppercase(),
+    }
+}
+
+fn is_multi_category(category: &str) -> bool {
+    category
+        .trim_start()
+        .trim_start_matches(['|', '┃', '['])
+        .to_lowercase()
+        .starts_with("multi")
+}
+
+pub fn lang_label(name: &str, category: Option<&str>) -> String {
+    let lower = name.to_lowercase();
+    let code = category.and_then(country_code);
+
+    if lower.contains("vostfr") || contains_bounded(&lower, "vost") {
+        return "VOSTFR".to_string();
+    }
+    if lower.contains("multi-s")
+        || lower.contains("multisub")
+        || lower.contains("multi sub")
+        || category.is_some_and(is_multi_category)
+    {
+        return "MULTI-ST".to_string();
+    }
+    if lower.contains("_sub")
+        || lower.contains("-sub")
+        || contains_bounded(&lower, " sub")
+        || contains_bounded(&lower, "vose")
+    {
+        return match code {
+            Some(c) if FRANCOPHONE.contains(&c.as_str()) => "VOSTFR".to_string(),
+            Some(c) => format!("VOST {c}"),
+            None => "VOST".to_string(),
+        };
+    }
+    if let (_, Some(marker)) = analyze(name) {
+        return marker_label(&marker);
+    }
+    match code {
+        Some(c) if FRANCOPHONE.contains(&c.as_str()) => "VF".to_string(),
+        Some(c) if matches!(c.as_str(), "EN" | "UK" | "US") => "VO EN".to_string(),
+        Some(c) => c,
+        None => "?".to_string(),
+    }
+}
+
+pub fn preferred_labels(preferred: &str) -> &'static [&'static str] {
+    match preferred {
+        "VF" => &["VF"],
+        "VO" => &["VOSTFR", "MULTI-ST", "VO EN"],
+        _ => &[],
+    }
+}
+
+pub fn satisfies(preferred: &str, label: &str) -> bool {
+    preferred_labels(preferred).contains(&label)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lang_label_matches_spec_table() {
+        let cases: [(&str, Option<&str>, &str); 24] = [
+            ("Ted Lasso_fr", Some("|FR| ✪ FRANCAISE"), "VF"),
+            ("Ted Lasso-fr", Some("|FR| ✪ FRANCAISE"), "VF"),
+            ("Ted Lasso.-fr", Some("|FR| ✪ FRANCAISE"), "VF"),
+            ("Ted Lasso 4k (2020) FR", Some("|FR| ✪ FRANCAISE"), "VF"),
+            ("Ted Lasso_eng", Some("|EN| ✪ APPLE TV+"), "VO EN"),
+            ("Ted Lasso-eng", Some("|EN| ✪ APPLE TV+"), "VO EN"),
+            (
+                "Ted Lasso (2020) Multi-s",
+                Some("|MULTI| ✪ ENGLISH MULTISUB"),
+                "MULTI-ST",
+            ),
+            ("Ted Lasso_sub", Some("|AR| ✪ مسلسلات مترجمه"), "VOST AR"),
+            ("Ted Lasso_esp", Some("|ES| ✪ ESPAÑOLAS"), "ES"),
+            ("Ted Lasso (2020) DE", Some("|DE| ✪ IMDB TOP 50"), "DE"),
+            (
+                "IN - Ted Lasso (2020) IN",
+                Some("|IN| ✪ INDIAN DAILY SOAP"),
+                "IN",
+            ),
+            ("Ted Lasso (2020)", Some("|GR| ✪ GREECE SUB"), "GR"),
+            ("AR - AR - Dune  (2021)_sub", Some("|AR| x"), "VOST AR"),
+            ("EN -4k Dune - 2021", Some("x"), "VO EN"),
+            ("HBO - Dune - 2021", Some("Films"), "?"),
+            ("Dune vostfr", Some("|FR| x"), "VOSTFR"),
+            ("Dune_eng", Some("|FR| x"), "VO EN"),
+            ("Dune", Some("|CA| x"), "VF"),
+            ("Dune", Some("|US| x"), "VO EN"),
+            ("Dune", None, "?"),
+            ("NF - Dune", Some("Films"), "?"),
+            // R2: generic subtitle marker in a francophone category
+            ("Dune_sub", Some("|FR| x"), "VOSTFR"),
+            ("Dune_sub", Some("|BE| x"), "VOSTFR"),
+            ("Dune_sub", None, "VOST"),
+        ];
+        for (name, category, expected) in cases {
+            assert_eq!(lang_label(name, category), expected, "{name} / {category:?}");
+        }
+    }
+
+    #[test]
+    fn lang_label_does_not_misread_titles() {
+        assert_eq!(lang_label("Spider-Man", None), "?");
+        assert_eq!(lang_label("Mad Max", None), "?");
+        assert_eq!(lang_label("Subway", None), "?");
+        assert_eq!(lang_label("Vostok", None), "?");
+    }
+
+    #[test]
+    fn uhd_markers() {
+        for name in [
+            "FR -4K Dune - 2021-4k",
+            "FR -uhd Dune | 2021",
+            "FR -4KL Dune",
+            "IT -uhd 65 (ᵁᴴᴰ)",
+            "Ted Lasso 4k (2020) FR",
+        ] {
+            assert!(is_uhd(name), "{name}");
+        }
+        assert!(!is_uhd("Ted Lasso_fr"));
+        assert!(!is_uhd("Dune 1984"));
+    }
+
+    #[test]
+    fn clean_title_strips_versions() {
+        let cases = [
+            ("Ted Lasso_fr", "Ted Lasso"),
+            ("Ted Lasso-fr", "Ted Lasso"),
+            ("Ted Lasso.-fr", "Ted Lasso"),
+            ("Ted Lasso_eng", "Ted Lasso"),
+            ("Ted Lasso_sub", "Ted Lasso"),
+            ("Ted Lasso 4k (2020) FR", "Ted Lasso (2020)"),
+            ("Ted Lasso (2020) Multi-s", "Ted Lasso (2020)"),
+            ("IN - Ted Lasso (2020) IN", "Ted Lasso (2020)"),
+            ("FR -4K Dune - 2021-4k", "Dune (2021)"),
+            ("FR -uhd Dune | 2021", "Dune (2021)"),
+            ("AR - AR - Dune  (2021)_sub", "Dune (2021)"),
+            ("HBO - Dune - 2021", "Dune (2021)"),
+            ("IT -uhd 65 (ᵁᴴᴰ)", "65"),
+            ("Dune: Part Two", "Dune: Part Two"),
+            ("FR - ", "FR -"),
+        ];
+        for (name, expected) in cases {
+            assert_eq!(clean_title(name), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn preference() {
+        for label in ["VOSTFR", "MULTI-ST", "VO EN"] {
+            assert!(satisfies("VO", label), "{label}");
+        }
+        assert!(satisfies("VF", "VF"));
+        assert!(!satisfies("VO", "VF"));
+        assert!(!satisfies("VO", "VOST AR"));
+        assert!(!satisfies("VF", "VO EN"));
+        assert!(!satisfies("", "VF"));
+        assert_eq!(preferred_labels("VF"), ["VF"]);
+        assert!(preferred_labels("").is_empty());
+    }
+}

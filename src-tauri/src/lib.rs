@@ -36,6 +36,7 @@ pub mod source_type;
 pub mod sql;
 pub mod types;
 pub mod utils;
+pub mod versions;
 pub mod view_type;
 pub mod xtream;
 
