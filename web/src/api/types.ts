@@ -109,7 +109,10 @@ export interface Filters {
 
 export interface CountryCount {
   code: string;
+  /** Visible categories */
   count: number;
+  /** Channels the "all" grid shows */
+  channels: number;
 }
 
 export interface ChannelHttpHeaders {

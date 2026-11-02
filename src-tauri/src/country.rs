@@ -11,7 +11,10 @@ use std::collections::HashMap;
 #[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct CountryCount {
     pub code: String,
+    /// Visible categories
     pub count: u32,
+    /// Channels the "all" grid would show
+    pub channels: u32,
 }
 
 const DELIMITED_MAX: usize = 4;
@@ -79,22 +82,54 @@ fn groups(
     Ok(rows)
 }
 
+fn slot<'a>(counts: &'a mut HashMap<String, CountryCount>, code: &str) -> &'a mut CountryCount {
+    counts.entry(code.to_string()).or_insert_with(|| CountryCount {
+        code: code.to_string(),
+        count: 0,
+        channels: 0,
+    })
+}
+
 /// Codes found in the visible categories, most categories first
 pub fn list_countries(
     conn: &Connection,
     source_ids: &[i64],
     media_types: &[u8],
 ) -> Result<Vec<CountryCount>> {
-    let mut counts: HashMap<String, u32> = HashMap::new();
-    for (_, name) in groups(conn, source_ids, media_types, true)? {
+    let mut by_group: HashMap<i64, String> = HashMap::new();
+    let mut counts: HashMap<String, CountryCount> = HashMap::new();
+    for (id, name) in groups(conn, source_ids, media_types, false)? {
         if let Some(code) = country_code(&name) {
-            *counts.entry(code).or_default() += 1;
+            by_group.insert(id, code);
         }
     }
-    let mut list: Vec<CountryCount> = counts
-        .into_iter()
-        .map(|(code, count)| CountryCount { code, count })
+    for (_, name) in groups(conn, source_ids, media_types, true)? {
+        if let Some(code) = country_code(&name) {
+            slot(&mut counts, &code).count += 1;
+        }
+    }
+    let query = format!(
+        "SELECT group_id, count(*) FROM channels
+        WHERE source_id IN ({}) AND media_type IN ({})
+        AND url IS NOT NULL AND hidden = 0 AND group_id IS NOT NULL
+        GROUP BY group_id",
+        generate_placeholders(source_ids.len()),
+        generate_placeholders(media_types.len()),
+    );
+    let mut params: Vec<&dyn rusqlite::ToSql> = Vec::new();
+    params.extend(to_to_sql(source_ids));
+    params.extend(to_to_sql(media_types));
+    let rows: Vec<(i64, u32)> = conn
+        .prepare(&query)?
+        .query_map(params_from_iter(params), |r| Ok((r.get(0)?, r.get(1)?)))?
+        .filter_map(Result::ok)
         .collect();
+    for (group, n) in rows {
+        if let Some(code) = by_group.get(&group) {
+            slot(&mut counts, code).channels += n;
+        }
+    }
+    let mut list: Vec<CountryCount> = counts.into_values().collect();
     list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.code.cmp(&b.code)));
     Ok(list)
 }
@@ -179,6 +214,23 @@ mod tests {
             )
             .unwrap();
         }
+        // Counted like the "all" grid shows them: visible channels with a url, of the page's type
+        let channels = [
+            ("a1", 1, 1, 0, 0, "u"),
+            ("a2", 1, 1, 0, 0, "u"),
+            ("b1", 2, 1, 0, 0, "u"),
+            ("b2 hidden", 2, 1, 0, 1, "u"),
+            ("b3 no url", 2, 1, 0, 0, ""),
+            ("in hidden group", 4, 1, 0, 0, "u"),
+            ("series", 5, 1, 2, 0, "u"),
+        ];
+        for (name, group, source, media, hidden, url) in channels {
+            conn.execute(
+                "INSERT INTO channels (name, group_id, source_id, media_type, hidden, url) VALUES (?, ?, ?, ?, ?, NULLIF(?, ''))",
+                rusqlite::params![name, group, source, media, hidden, url],
+            )
+            .unwrap();
+        }
         conn
     }
 
@@ -189,12 +241,12 @@ mod tests {
         assert_eq!(
             list,
             vec![
-                CountryCount { code: "FR".into(), count: 2 },
-                CountryCount { code: "US".into(), count: 1 },
+                CountryCount { code: "FR".into(), count: 2, channels: 4 },
+                CountryCount { code: "US".into(), count: 1, channels: 0 },
             ]
         );
         let both = list_countries(&conn, &[1, 2], &[0]).unwrap();
-        assert_eq!(both[0], CountryCount { code: "FR".into(), count: 3 });
+        assert_eq!(both[0], CountryCount { code: "FR".into(), count: 3, channels: 4 });
     }
 
     #[test]

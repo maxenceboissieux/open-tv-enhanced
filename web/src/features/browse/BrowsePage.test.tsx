@@ -146,7 +146,7 @@ describe("BrowsePage", () => {
   it("filters a page by its remembered country and lists the page's countries", async () => {
     localStorage.setItem("country:series", "FR");
     vi.mocked(invoke).mockImplementation(async (cmd: string) =>
-      cmd === "search" ? [serie] : cmd === "get_countries" ? [{ code: "FR", count: 29 }, { code: "EX", count: 3 }] : undefined,
+      cmd === "search" ? [serie] : cmd === "get_countries" ? [{ code: "FR", count: 29, channels: 400 }, { code: "EX", count: 3, channels: 12 }] : undefined,
     );
     renderAt("/series");
     await screen.findByRole("button", { name: "Ma Série" });

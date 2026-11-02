@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { countryLabel } from "@/lib/countries";
+import { countryLabel, countryOptions } from "@/lib/countries";
 import { ToggleGroup } from "./ToggleGroup";
 import { BulkActions } from "./BulkActions";
 import type { BrowseKind } from "./filters";
@@ -106,10 +106,9 @@ export function BrowseToolbar(p: BrowseToolbarProps) {
             {p.country && !p.countries.some((c) => c.code === p.country) && (
               <SelectItem value={p.country}>{countryLabel(p.country)}</SelectItem>
             )}
-            {p.countries.map((c) => (
-              <SelectItem key={c.code} value={c.code}>
-                {countryLabel(c.code)}
-                <span className="ml-auto pl-3 text-xs text-zinc-500">{c.count}</span>
+            {countryOptions(p.countries, p.view).map((o) => (
+              <SelectItem key={o.code} value={o.code} trailing={o.n.toLocaleString("fr-FR")}>
+                {o.label}
               </SelectItem>
             ))}
           </SelectContent>

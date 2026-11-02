@@ -102,8 +102,9 @@ function SelectLabel({
 function SelectItem({
   className,
   children,
+  trailing,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Item>) {
+}: React.ComponentProps<typeof SelectPrimitive.Item> & { trailing?: React.ReactNode }) {
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
@@ -122,6 +123,8 @@ function SelectItem({
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      {/* Outside ItemText so the trigger doesn't repeat it */}
+      {trailing != null && <span className="ml-auto pl-4 text-xs tabular-nums text-zinc-500">{trailing}</span>}
     </SelectPrimitive.Item>
   )
 }

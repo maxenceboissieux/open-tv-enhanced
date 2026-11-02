@@ -1,3 +1,5 @@
+import type { CountryCount } from "@/api/types";
+
 // Providers tag categories with a country-ish prefix (|FR|, FR:, [UK]); the backend reads it.
 // Only unambiguous codes get a name: AR, EN, EX, LAT… stay as the provider wrote them.
 const NAMES: Record<string, string> = {
@@ -42,6 +44,13 @@ const NAMES: Record<string, string> = {
 export function countryLabel(code: string): string {
   const name = NAMES[code];
   return name ? `${code} · ${name}` : code;
+}
+
+/** Menu entries: channels counted in the "all" view, categories in the "categories" view. */
+export function countryOptions(countries: CountryCount[], view: "all" | "categories") {
+  return countries
+    .map((c) => ({ code: c.code, label: countryLabel(c.code), n: view === "categories" ? c.count : c.channels }))
+    .sort((a, b) => b.n - a.n || a.code.localeCompare(b.code));
 }
 
 const key = (page: string) => `country:${page}`;

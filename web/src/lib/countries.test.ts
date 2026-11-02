@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { countryLabel, loadPageCountry, savePageCountry } from "./countries";
+import { countryLabel, countryOptions, loadPageCountry, savePageCountry } from "./countries";
 
 beforeEach(() => localStorage.clear());
 
@@ -22,5 +22,21 @@ describe("page country", () => {
     expect(loadPageCountry("series")).toBeNull();
     savePageCountry("live", null);
     expect(loadPageCountry("live")).toBeNull();
+  });
+});
+
+describe("countryOptions", () => {
+  const list = [
+    { code: "US", count: 105, channels: 900 },
+    { code: "FR", count: 61, channels: 2593 },
+  ];
+  it("counts channels in the all view, sorted by that count", () => {
+    expect(countryOptions(list, "all")).toEqual([
+      { code: "FR", label: "FR · France", n: 2593 },
+      { code: "US", label: "US · États-Unis", n: 900 },
+    ]);
+  });
+  it("counts categories in the categories view", () => {
+    expect(countryOptions(list, "categories").map((o) => [o.code, o.n])).toEqual([["US", 105], ["FR", 61]]);
   });
 });
