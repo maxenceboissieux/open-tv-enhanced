@@ -509,35 +509,48 @@ fn get_serde_json_i64(value: &serde_json::Value) -> Option<i64> {
         .or_else(|| value.as_i64())
 }
 
-static VERSION_INFO_CACHE: LazyLock<Mutex<HashMap<i64, VersionInfo>>> =
+/// Version info cache key: what the provider is asked about (source, type, and the movie's
+/// stream id or the series id). Not the channel id: a refresh reinserts the channels and
+/// rowids get reused by other titles.
+type VersionInfoKey = (i64, u8, String);
+
+static VERSION_INFO_CACHE: LazyLock<Mutex<HashMap<VersionInfoKey, VersionInfo>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Technical details of one version (resolution, codecs, year...) from the provider,
-/// cached for the session by channel id; failures are not cached
-pub async fn get_version_info(channel: Channel) -> Result<VersionInfo> {
-    let id = channel.id;
-    if let Some(cached) = id.and_then(|id| VERSION_INFO_CACHE.lock().ok()?.get(&id).cloned()) {
-        return Ok(cached);
-    }
-    let (action, param, value) = match channel.media_type {
-        media_type::MOVIE => (
+/// Provider request for a version's details: (action, parameter, value)
+fn version_info_request(channel: &Channel) -> Result<(&'static str, &'static str, String)> {
+    match channel.media_type {
+        media_type::MOVIE => Ok((
             GET_VOD_INFO,
             "vod_id",
             channel.stream_id.context("no stream id")?.to_string(),
-        ),
-        media_type::SERIE => (GET_SERIES_INFO, "series_id", channel.url.context("no url")?),
-        _ => return Err(anyhow!("no version info for this media type")),
-    };
-    let mut source = sql::get_source_from_id(channel.source_id.context("no source id")?)?;
+        )),
+        media_type::SERIE => Ok((GET_SERIES_INFO, "series_id", channel.url.clone().context("no url")?)),
+        _ => Err(anyhow!("no version info for this media type")),
+    }
+}
+
+fn version_info_key(channel: &Channel) -> Result<VersionInfoKey> {
+    let (_, _, value) = version_info_request(channel)?;
+    Ok((channel.source_id.context("no source id")?, channel.media_type, value))
+}
+
+/// Technical details of one version (resolution, codecs, year...) from the provider,
+/// cached for the session per provider item; failures are not cached
+pub async fn get_version_info(channel: Channel) -> Result<VersionInfo> {
+    let key = version_info_key(&channel)?;
+    if let Some(cached) = VERSION_INFO_CACHE.lock().ok().and_then(|c| c.get(&key).cloned()) {
+        return Ok(cached);
+    }
+    let (action, param, value) = version_info_request(&channel)?;
+    let mut source = sql::get_source_from_id(key.0)?;
     let mut url = build_xtream_url(&mut source)?;
     let user_agent = get_user_agent_from_source(&source)?;
     url.query_pairs_mut().append_pair(param, &value);
     let body = get_xtream_http_data::<serde_json::Value>(url, action, &user_agent).await?;
     let info = parse_version_info(&body, channel.media_type);
-    if let Some(id) = id {
-        if let Ok(mut cache) = VERSION_INFO_CACHE.lock() {
-            cache.insert(id, info.clone());
-        }
+    if let Ok(mut cache) = VERSION_INFO_CACHE.lock() {
+        cache.insert(key, info.clone());
     }
     Ok(info)
 }
@@ -872,6 +885,31 @@ mod http_retry_tests {
     }
 
     use serde_json::json;
+
+    #[test]
+    fn version_info_cache_follows_the_provider_item() {
+        let movie = |id: i64, stream_id: u64| Channel {
+            id: Some(id),
+            media_type: media_type::MOVIE,
+            source_id: Some(1),
+            stream_id: Some(stream_id),
+            ..Default::default()
+        };
+        // a refresh reuses rowid 7 for another film: it must not get the old film's info
+        assert_ne!(version_info_key(&movie(7, 438631)).unwrap(), version_info_key(&movie(7, 1901373)).unwrap());
+        // the same film under a new rowid keeps its entry
+        assert_eq!(version_info_key(&movie(7, 438631)).unwrap(), version_info_key(&movie(9, 438631)).unwrap());
+        let serie = |id: i64, source_id: i64| Channel {
+            id: Some(id),
+            media_type: media_type::SERIE,
+            source_id: Some(source_id),
+            url: Some("97546".into()),
+            ..Default::default()
+        };
+        assert_eq!(version_info_key(&serie(7, 1)).unwrap(), (1, media_type::SERIE, "97546".to_string()));
+        assert_ne!(version_info_key(&serie(7, 1)).unwrap(), version_info_key(&serie(7, 2)).unwrap());
+        assert!(version_info_key(&Channel { media_type: media_type::LIVESTREAM, source_id: Some(1), ..Default::default() }).is_err());
+    }
 
     #[test]
     fn parse_version_info_movie() {

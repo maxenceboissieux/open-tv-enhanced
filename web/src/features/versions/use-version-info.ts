@@ -1,34 +1,37 @@
 import { useQueries } from "@tanstack/react-query";
 import { api } from "@/api/commands";
-import type { Channel, VersionInfo } from "@/api/types";
+import { MediaType, type Channel, type VersionInfo } from "@/api/types";
 
 const MAX_CONCURRENT = 4;
 let active = 0;
 const waiting: (() => void)[] = [];
 
+const next = () => waiting.shift()?.();
+
 /**
  * Runs `task` once one of the MAX_CONCURRENT slots is free (shared by every picker: each request hits the
- * provider). An aborted request leaves the queue, or frees its slot right away if it was already running.
+ * provider). An aborted request leaves the queue, or, if it was already running, settles at once while
+ * its slot stays taken until the provider request really ends.
  */
-function limited<T>(task: () => Promise<T>, signal: AbortSignal): Promise<T> {
+export function limited<T>(task: () => Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    let released = false;
-    const release = () => {
-      if (released) return;
-      released = true;
-      active--;
-      waiting.shift()?.();
-    };
     const start = () => {
       signal.removeEventListener("abort", dequeue);
       if (signal.aborted) {
         reject(signal.reason);
-        waiting.shift()?.();
+        next();
         return;
       }
       active++;
-      signal.addEventListener("abort", release, { once: true });
-      task().then(resolve, reject).finally(release);
+      const abandon = () => reject(signal.reason);
+      signal.addEventListener("abort", abandon, { once: true });
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          signal.removeEventListener("abort", abandon);
+          active--;
+          next();
+        });
     };
     const dequeue = () => {
       const i = waiting.indexOf(start);
@@ -41,6 +44,11 @@ function limited<T>(task: () => Promise<T>, signal: AbortSignal): Promise<T> {
       signal.addEventListener("abort", dequeue, { once: true });
     }
   });
+}
+
+/** Cache key of a version's info: the provider item it describes (rowids are reused after a refresh). */
+export function versionInfoKey(c: Channel) {
+  return ["version-info", c.source_id, c.media_type, c.media_type === MediaType.Movie ? c.stream_id : c.url];
 }
 
 const NO_INFO: VersionInfo = {
@@ -62,7 +70,7 @@ const NO_INFO: VersionInfo = {
 export function useVersionInfo(channels: Channel[]): Map<number, VersionInfo> {
   return useQueries({
     queries: channels.map((c) => ({
-      queryKey: ["version-info", c.id],
+      queryKey: versionInfoKey(c),
       queryFn: ({ signal }: { signal: AbortSignal }) => limited(() => api.getVersionInfo(c), signal),
       staleTime: Infinity,
       gcTime: Infinity,
