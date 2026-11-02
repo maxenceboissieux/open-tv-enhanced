@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
@@ -59,4 +59,35 @@ it("opens the add channel dialog for custom sources", async () => {
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   await user.click(screen.getByRole("button", { name: "Ajouter une chaîne" }));
   expect(openAddChannel).toHaveBeenCalledWith(3);
+});
+
+it("asks for confirmation before deleting a source", async () => {
+  renderCard(base);
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  await user.click(screen.getByRole("button", { name: "Supprimer" }));
+  expect(invoke).not.toHaveBeenCalledWith("delete_source", expect.anything());
+  const dialog = await screen.findByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Supprimer" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("delete_source", { id: 3 }));
+});
+
+it("saves edits keeping a null password and a numeric max_streams", async () => {
+  renderCard({ ...base, url: "http://h", username: "u", password: null });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  await user.click(screen.getByRole("button", { name: "Modifier" }));
+  await user.type(screen.getByLabelText("Flux simultanés maximum"), "2");
+  await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("update_source", {
+      source: expect.objectContaining({ password: null, max_streams: 2, username: "u" }),
+    }),
+  );
+});
+
+it("rejects an invalid max_streams", async () => {
+  renderCard({ ...base, url: "http://h" });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  await user.click(screen.getByRole("button", { name: "Modifier" }));
+  await user.type(screen.getByLabelText("Flux simultanés maximum"), "0");
+  expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
 });

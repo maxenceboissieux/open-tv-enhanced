@@ -23,6 +23,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { invalidateContent } from "@/features/custom/refresh";
 import { SourceCard } from "@/features/sources/SourceCard";
+import { useRefreshState } from "@/features/sources/refresh-state";
 import { DEFAULT_VIEW_OPTIONS } from "@/lib/default-view";
 import { reportError } from "@/lib/errors";
 import { useAppStore } from "@/store/app-store";
@@ -67,31 +68,54 @@ export function SettingsPage() {
   const [draft, setDraft] = useState<Settings>(() => stored ?? BLANK);
   const draftRef = useRef(draft);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const editVersion = useRef(0);
+  const [portText, setPortText] = useState(() => String((stored ?? BLANK).restream_port ?? 3000));
+  const portValid = /^\d+$/.test(portText) && Number(portText) >= 1 && Number(portText) <= 65535;
+  const off = !stored;
   const [refreshingAll, setRefreshingAll] = useState(false);
+  const anyRefresh = useRefreshState((r) => r.running > 0);
   const [confirmDb, setConfirmDb] = useState(false);
 
   const { data: expiries } = useQuery({ queryKey: ["expiries"], queryFn: () => api.getAllExpiries() });
 
-  async function flush() {
+  /** Saves are serialized; each one sends the latest draft at the moment it runs. */
+  function flush(): Promise<void> {
     clearTimeout(timer.current);
     timer.current = undefined;
-    try {
-      await useAppStore.getState().setSettings(draftRef.current);
-    } catch (e) {
-      reportError(e);
-      const fallback = useAppStore.getState().settings ?? BLANK;
-      draftRef.current = fallback;
-      setDraft(fallback);
-    }
+    queue.current = queue.current.then(async () => {
+      const version = editVersion.current;
+      try {
+        await useAppStore.getState().setSettings(draftRef.current);
+      } catch (e) {
+        reportError(e);
+        // A newer edit is already in the draft: keep it, the next save retries.
+        if (editVersion.current !== version) return;
+        const fallback = useAppStore.getState().settings ?? BLANK;
+        draftRef.current = fallback;
+        setDraft(fallback);
+        setPortText(String(fallback.restream_port ?? 3000));
+      }
+    });
+    return queue.current;
   }
 
   function update(patch: Partial<Settings>, debounced = false) {
+    editVersion.current += 1;
     draftRef.current = { ...draftRef.current, ...patch };
     setDraft(draftRef.current);
     clearTimeout(timer.current);
     if (debounced) timer.current = setTimeout(() => void flush(), 400);
     else void flush();
   }
+
+  // Seed from the store once settings arrive, unless the user already edited.
+  useEffect(() => {
+    if (!stored || editVersion.current > 0) return;
+    draftRef.current = stored;
+    setDraft(stored);
+    setPortText(String(stored.restream_port ?? 3000));
+  }, [stored]);
 
   // Persist any pending debounced change when leaving the page.
   useEffect(
@@ -104,6 +128,7 @@ export function SettingsPage() {
 
   async function refreshAll() {
     setRefreshingAll(true);
+    useRefreshState.getState().start();
     const id = toast.loading("Rafraîchissement des sources…");
     try {
       await api.refreshAll();
@@ -113,6 +138,7 @@ export function SettingsPage() {
       toast.dismiss(id);
       reportError(e);
     } finally {
+      useRefreshState.getState().end();
       setRefreshingAll(false);
     }
   }
@@ -154,7 +180,7 @@ export function SettingsPage() {
       <Section title="Sources">
         <div className="flex gap-2">
           <Button onClick={() => navigate("/setup")}>Ajouter une source</Button>
-          <Button variant="secondary" disabled={refreshingAll} onClick={() => void refreshAll()}>
+          <Button variant="secondary" disabled={anyRefresh} onClick={() => void refreshAll()}>
             {refreshingAll ? "Rafraîchissement…" : "Tout rafraîchir"}
           </Button>
         </div>
@@ -169,22 +195,24 @@ export function SettingsPage() {
         <div className="grid gap-1.5">
           <Label htmlFor="mpv">Paramètres mpv</Label>
           <Input
+            disabled={off}
             id="mpv"
             value={draft.mpv_params ?? ""}
             onChange={(e) => update({ mpv_params: e.target.value }, true)}
           />
         </div>
         <Row label="Mise en cache des flux" htmlFor="cache">
-          <Switch id="cache" checked={draft.use_stream_caching ?? true} onCheckedChange={(v) => update({ use_stream_caching: v })} />
+          <Switch disabled={off} id="cache" checked={draft.use_stream_caching ?? true} onCheckedChange={(v) => update({ use_stream_caching: v })} />
         </Row>
         <Row label="Décodage matériel" htmlFor="hwdec">
-          <Switch id="hwdec" checked={draft.enable_hwdec ?? true} onCheckedChange={(v) => update({ enable_hwdec: v })} />
+          <Switch disabled={off} id="hwdec" checked={draft.enable_hwdec ?? true} onCheckedChange={(v) => update({ enable_hwdec: v })} />
         </Row>
         <Row label="Accélération GPU" htmlFor="gpu">
-          <Switch id="gpu" checked={draft.enable_gpu ?? false} onCheckedChange={(v) => update({ enable_gpu: v })} />
+          <Switch disabled={off} id="gpu" checked={draft.enable_gpu ?? false} onCheckedChange={(v) => update({ enable_gpu: v })} />
         </Row>
         <Row label={`Volume : ${volume}`}>
           <Slider
+            disabled={off}
             aria-label="Volume"
             className="w-56"
             min={0}
@@ -199,19 +227,19 @@ export function SettingsPage() {
       <Section title="Enregistrement">
         <Row label="Dossier d'enregistrement">
           <span className="max-w-64 truncate text-sm text-muted-foreground">{draft.recording_path ?? "Par défaut"}</span>
-          <Button variant="secondary" size="sm" onClick={() => void chooseRecordingPath()}>
+          <Button variant="secondary" size="sm" disabled={off} onClick={() => void chooseRecordingPath()}>
             Choisir un dossier
           </Button>
         </Row>
         <Row label="Toujours demander où enregistrer" htmlFor="ask">
-          <Switch id="ask" checked={draft.always_ask_save ?? false} onCheckedChange={(v) => update({ always_ask_save: v })} />
+          <Switch disabled={off} id="ask" checked={draft.always_ask_save ?? false} onCheckedChange={(v) => update({ always_ask_save: v })} />
         </Row>
       </Section>
 
       <Section title="Interface">
         <Row label="Vue par défaut">
           <Select value={String(draft.default_view ?? 0)} onValueChange={(v) => update({ default_view: Number(v) })}>
-            <SelectTrigger aria-label="Vue par défaut" className="w-64">
+            <SelectTrigger disabled={off} aria-label="Vue par défaut" className="w-64">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -225,7 +253,7 @@ export function SettingsPage() {
         </Row>
         <Row label="Tri par défaut">
           <Select value={String(draft.default_sort ?? 0)} onValueChange={(v) => update({ default_sort: Number(v) })}>
-            <SelectTrigger aria-label="Tri par défaut" className="w-64">
+            <SelectTrigger disabled={off} aria-label="Tri par défaut" className="w-64">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -239,6 +267,7 @@ export function SettingsPage() {
         </Row>
         <Row label={`Zoom : ${zoom} %`}>
           <Slider
+            disabled={off}
             aria-label="Zoom"
             className="w-56"
             min={50}
@@ -249,11 +278,11 @@ export function SettingsPage() {
           />
         </Row>
         <Row label="Rafraîchir les sources au démarrage" htmlFor="ros">
-          <Switch id="ros" checked={draft.refresh_on_start ?? false} onCheckedChange={(v) => update({ refresh_on_start: v })} />
+          <Switch disabled={off} id="ros" checked={draft.refresh_on_start ?? false} onCheckedChange={(v) => update({ refresh_on_start: v })} />
         </Row>
         {!isLinux() && (
           <Row label="Icône dans la zone de notification" htmlFor="tray">
-            <Switch id="tray" checked={draft.enable_tray_icon ?? true} onCheckedChange={(v) => update({ enable_tray_icon: v })} />
+            <Switch disabled={off} id="tray" checked={draft.enable_tray_icon ?? true} onCheckedChange={(v) => update({ enable_tray_icon: v })} />
           </Row>
         )}
       </Section>
@@ -262,17 +291,19 @@ export function SettingsPage() {
         <Row label="Port du restream" htmlFor="port">
           <Input
             id="port"
-            type="number"
-            min={1}
-            max={65535}
+            inputMode="numeric"
+            disabled={off}
+            aria-invalid={!portValid}
             className="w-28"
-            value={draft.restream_port ?? 3000}
+            value={portText}
             onChange={(e) => {
-              const n = Number(e.target.value);
-              if (e.target.value !== "" && Number.isInteger(n)) update({ restream_port: n }, true);
+              const t = e.target.value;
+              setPortText(t);
+              if (/^\d+$/.test(t) && Number(t) >= 1 && Number(t) <= 65535) update({ restream_port: Number(t) }, true);
             }}
           />
         </Row>
+        {!portValid && <p className="text-sm text-destructive">Entrez un port entier entre 1 et 65535.</p>}
       </Section>
 
       <Section title="Zone dangereuse">

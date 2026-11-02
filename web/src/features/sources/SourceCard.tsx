@@ -25,6 +25,7 @@ import { sanitizeFileName } from "@/lib/files";
 import { timeAgo, timeUntil } from "@/lib/time";
 import { useAppStore } from "@/store/app-store";
 import { EditSourceDialog } from "./EditSourceDialog";
+import { useRefreshState } from "./refresh-state";
 
 const TYPE_LABELS: Record<number, string> = {
   [SourceType.M3U]: "Fichier M3U",
@@ -38,6 +39,7 @@ export function SourceCard({ source, expiry }: { source: Source; expiry?: number
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const anyRefresh = useRefreshState((r) => r.running > 0);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const id = source.id as number;
@@ -61,6 +63,7 @@ export function SourceCard({ source, expiry }: { source: Source; expiry?: number
 
   async function refresh() {
     setRefreshing(true);
+    useRefreshState.getState().start();
     try {
       await api.refreshSource(source);
       await afterAction();
@@ -68,6 +71,7 @@ export function SourceCard({ source, expiry }: { source: Source; expiry?: number
     } catch (e) {
       reportError(e);
     } finally {
+      useRefreshState.getState().end();
       setRefreshing(false);
     }
   }
@@ -161,7 +165,7 @@ export function SourceCard({ source, expiry }: { source: Source; expiry?: number
         ) : null}
       </dl>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" disabled={isCustom || refreshing || busy} onClick={() => void refresh()}>
+        <Button size="sm" variant="secondary" disabled={isCustom || anyRefresh || busy} onClick={() => void refresh()}>
           {refreshing ? "Rafraîchissement…" : "Rafraîchir"}
         </Button>
         {!isCustom && (

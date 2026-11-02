@@ -29,23 +29,31 @@ export function EditSourceDialog({ source, open, onOpenChange, onSaved }: Props)
   const [draft, setDraft] = useState<Source>(() => ({ ...source }));
   const [busy, setBusy] = useState(false);
   const type = source.source_type;
+  const [maxText, setMaxText] = useState(source.max_streams != null ? String(source.max_streams) : "");
+  const maxValid = maxText === "" || (/^\d+$/.test(maxText) && Number(maxText) >= 1);
   const set = (patch: Partial<Source>) => setDraft((d) => ({ ...d, ...patch }));
 
   async function browse() {
-    const file = await openFile({
-      multiple: false,
-      directory: false,
-      title: "Sélectionner un nouveau fichier m3u pour la source",
-      filters: [{ name: "Playlist", extensions: ["m3u", "m3u8"] }],
-    });
-    if (file) set({ url: file });
+    try {
+      const file = await openFile({
+        multiple: false,
+        directory: false,
+        title: "Sélectionner un nouveau fichier m3u pour la source",
+        filters: [{ name: "Playlist", extensions: ["m3u", "m3u8"] }],
+      });
+      if (file) set({ url: file });
+    } catch (e) {
+      reportError(e);
+    }
   }
 
   async function save() {
+    if (!maxValid) return;
     setBusy(true);
     try {
       await api.updateSource({
         ...draft,
+        max_streams: maxText === "" ? null : Number(maxText),
         user_agent: emptyToNull(draft.user_agent),
         stream_user_agent: emptyToNull(draft.stream_user_agent),
       });
@@ -111,12 +119,13 @@ export function EditSourceDialog({ source, open, onOpenChange, onSaved }: Props)
             <Label htmlFor="es-max">Flux simultanés maximum</Label>
             <Input
               id="es-max"
-              type="number"
-              min={1}
+              inputMode="numeric"
               placeholder="1"
-              value={draft.max_streams ?? ""}
-              onChange={(e) => set({ max_streams: e.target.value === "" ? null : Number(e.target.value) })}
+              aria-invalid={!maxValid}
+              value={maxText}
+              onChange={(e) => setMaxText(e.target.value)}
             />
+            {!maxValid && <p className="text-sm text-destructive">Entrez un entier supérieur ou égal à 1.</p>}
           </div>
           {(type === SourceType.M3U || type === SourceType.M3ULink) && (
             <div className="flex items-center gap-2">
@@ -129,7 +138,7 @@ export function EditSourceDialog({ source, open, onOpenChange, onSaved }: Props)
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Annuler
           </Button>
-          <Button disabled={busy} onClick={() => void save()}>
+          <Button disabled={busy || !maxValid} onClick={() => void save()}>
             Enregistrer
           </Button>
         </DialogFooter>
