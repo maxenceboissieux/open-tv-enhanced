@@ -379,4 +379,64 @@ mod tests {
         assert_eq!(preferred_labels("VF"), ["VF"]);
         assert!(preferred_labels("").is_empty());
     }
+
+    /// Trend check on the provider catalogue (no categories available, name markers only).
+    /// OTV_SERIES / OTV_VOD point at the raw `get_series` / `get_vod_streams` JSON lists.
+    #[test]
+    #[ignore]
+    fn real_lists_labels() {
+        use std::collections::HashMap;
+        for (var, id_key, examples) in [("OTV_SERIES", "series_id", 97546_i64), ("OTV_VOD", "stream_id", 438631)] {
+            let Ok(path) = std::env::var(var) else {
+                println!("{var} not set, skipped");
+                continue;
+            };
+            let list: Vec<serde_json::Value> =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let mut labels: HashMap<String, usize> = HashMap::new();
+            let mut unknown: HashMap<String, usize> = HashMap::new();
+            let mut uhd = 0;
+            let mut shown = 0;
+            for entry in &list {
+                let name = entry["name"].as_str().unwrap_or_default();
+                let label = lang_label(name, None);
+                if is_uhd(name) {
+                    uhd += 1;
+                }
+                if label == "?" {
+                    // first " - " prefix and last separator-delimited suffix of unlabelled names
+                    if let Some((prefix, _)) = name.split_once(" - ") {
+                        *unknown.entry(format!("prefix:{}", prefix.trim())).or_default() += 1;
+                    }
+                    let is_year = |t: &str| t.trim_matches(['(', ')']).parse::<u16>().is_ok();
+                    if let Some(suffix) = name.rsplit(['_', '-', ' ']).next().filter(|t| !is_year(t)) {
+                        *unknown.entry(format!("suffix:{}", suffix.to_lowercase())).or_default() += 1;
+                    }
+                }
+                *labels.entry(label).or_default() += 1;
+                let tmdb = entry["tmdb"]
+                    .as_str()
+                    .and_then(|t| t.parse::<i64>().ok())
+                    .or(entry["tmdb"].as_i64());
+                if tmdb == Some(examples) && shown < 20 {
+                    shown += 1;
+                    println!("  {} [{id_key} {}] -> {:?} / {}", name, entry[id_key], clean_title(name), lang_label(name, None));
+                }
+            }
+            let total = list.len();
+            let mut sorted: Vec<_> = labels.iter().collect();
+            sorted.sort_by(|a, b| b.1.cmp(a.1));
+            println!("== {var}: {total} entries, uhd {uhd}");
+            for (label, n) in &sorted {
+                println!("  {label:<10} {n:>7} {:.1}%", **n as f64 * 100.0 / total as f64);
+            }
+            let q = labels.get("?").copied().unwrap_or(0);
+            println!("  '?' = {:.1}%", q as f64 * 100.0 / total as f64);
+            let mut unk: Vec<_> = unknown.into_iter().collect();
+            unk.sort_by(|a, b| b.1.cmp(&a.1));
+            for (m, n) in unk.iter().take(15) {
+                println!("  unrecognised {m} x{n}");
+            }
+        }
+    }
 }
