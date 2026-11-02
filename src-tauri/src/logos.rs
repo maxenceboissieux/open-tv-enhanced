@@ -15,7 +15,10 @@ const MAX_POSTING: usize = 500;
 const MAX_SCORED: usize = 3000;
 
 fn is_decorative(c: char) -> bool {
-    matches!(c as u32, 0x1D00..=0x1DBF | 0x2070..=0x209F | 0x02B0..=0x02FF | 0x0300..=0x036F)
+    matches!(
+        c as u32,
+        0x1D00..=0x1DBF | 0x2070..=0x209F | 0x02B0..=0x02FF | 0x0300..=0x036F | 0x0280..=0x029F | 0x2C7C..=0x2C7D
+    )
 }
 
 fn strip_diacritic(c: char) -> char {
@@ -64,6 +67,29 @@ fn strip_prefix(s: &str) -> &str {
         }
     }
     s
+}
+
+const SEPARATOR_CHARS: &[char] = &['#', '=', '-', '*', '~', '_', '•', '★'];
+
+/// Playlist section headers such as `##### FRANCE #####` are not channels.
+fn is_separator(name: &str) -> bool {
+    let t = name.trim();
+    let run = |it: &mut dyn Iterator<Item = char>| it.take_while(|c| SEPARATOR_CHARS.contains(c)).count();
+    if run(&mut t.chars()) >= 2 || run(&mut t.chars().rev()) >= 2 {
+        return true;
+    }
+    let total = t.chars().filter(|c| !c.is_whitespace()).count();
+    let sep = t.chars().filter(|c| SEPARATOR_CHARS.contains(c)).count();
+    total > 0 && sep * 2 >= total
+}
+
+fn digit_tokens(name: &str) -> Vec<&str> {
+    let mut v: Vec<&str> = name
+        .split(' ')
+        .filter(|t| t.chars().any(|c| c.is_ascii_digit()))
+        .collect();
+    v.sort_unstable();
+    v
 }
 
 pub fn normalize_name(raw: &str) -> String {
@@ -119,7 +145,8 @@ struct Entry {
 struct ChannelInfo {
     priority: bool,
     open: bool,
-    logo: String,
+    /// None when iptv-org has no usable logo: still answers exact hits (with "no logo").
+    logo: Option<String>,
 }
 
 pub struct LogoIndex {
@@ -130,20 +157,20 @@ pub struct LogoIndex {
 }
 
 fn best_logo(logos: &[&IptvLogo]) -> Option<String> {
-    logos
-        .iter()
-        .filter(|l| {
-            l.in_use
-                && l.feed.is_none()
-                && l.format
-                    .as_deref()
-                    .is_some_and(|f| f.eq_ignore_ascii_case("png") || f.eq_ignore_ascii_case("svg"))
-        })
-        .max_by(|a, b| {
-            let area = |l: &IptvLogo| l.width.unwrap_or(0.0) * l.height.unwrap_or(0.0);
-            area(a).total_cmp(&area(b))
-        })
-        .map(|l| l.url.clone())
+    let usable = |l: &&&IptvLogo| l.in_use && l.feed.is_none();
+    let fmt = |l: &IptvLogo, f: &[&str]| {
+        l.format.as_deref().is_some_and(|x| f.iter().any(|y| x.eq_ignore_ascii_case(y)))
+    };
+    let area = |l: &IptvLogo| l.width.unwrap_or(0.0) * l.height.unwrap_or(0.0);
+    let largest = |formats: &[&str]| {
+        logos
+            .iter()
+            .filter(usable)
+            .filter(|l| fmt(l, formats))
+            .max_by(|a, b| area(a).total_cmp(&area(b)))
+            .map(|l| l.url.clone())
+    };
+    largest(&["png", "svg"]).or_else(|| largest(&["jpeg", "jpg", "webp"]))
 }
 
 fn intersect_sorted(a: &[usize], b: &[usize]) -> Vec<usize> {
@@ -174,9 +201,8 @@ impl LogoIndex {
         let mut exact: HashMap<String, Vec<usize>> = HashMap::new();
         let mut tokens: HashMap<String, Vec<usize>> = HashMap::new();
         for ch in &channels {
-            let Some(logo) = by_channel.get(ch.id.as_str()).and_then(|l| best_logo(l)) else {
-                continue;
-            };
+            let logo = by_channel.get(ch.id.as_str()).and_then(|l| best_logo(l));
+            let has_logo = logo.is_some();
             let ci = infos.len();
             infos.push(ChannelInfo {
                 priority: ch
@@ -194,7 +220,8 @@ impl LogoIndex {
                 }
                 let ei = entries.len();
                 exact.entry(name.clone()).or_default().push(ei);
-                for t in name.split(' ').filter(|t| t.chars().count() >= 2) {
+                // channels without a logo only answer exact hits, never fuzzy ones
+                for t in name.split(' ').filter(|t| has_logo && t.chars().count() >= 2) {
                     let v = tokens.entry(t.to_string()).or_default();
                     if v.last() != Some(&ei) {
                         v.push(ei);
@@ -207,13 +234,18 @@ impl LogoIndex {
     }
 
     pub fn find(&self, provider_name: &str) -> Option<String> {
+        if is_separator(provider_name) {
+            return None;
+        }
         let q = normalize_name(provider_name);
         if q.chars().count() < 2 {
             return None;
         }
         if let Some(hits) = self.exact.get(&q) {
+            // an exact name hit is final, even when none of its channels has a logo
             return self.pick(hits.iter().map(|&e| (e, 1.0)));
         }
+        let q_digits = digit_tokens(&q);
         let mut lists: Vec<&Vec<usize>> = q
             .split(' ')
             .filter(|t| t.chars().count() >= 2)
@@ -254,6 +286,12 @@ impl LogoIndex {
             scored_calls += 1;
             let score = strsim::jaro_winkler(&q, name);
             if score >= FUZZY_THRESHOLD {
+                if !q_digits.is_empty() {
+                    let n_digits = digit_tokens(name);
+                    if !n_digits.is_empty() && n_digits != q_digits {
+                        continue;
+                    }
+                }
                 scored.push((e, score));
             }
         }
@@ -264,12 +302,13 @@ impl LogoIndex {
     fn pick(&self, cands: impl Iterator<Item = (usize, f64)>) -> Option<String> {
         cands
             .map(|(e, s)| (&self.channels[self.entries[e].channel], s))
+            .filter(|(c, _)| c.logo.is_some())
             .max_by(|(a, sa), (b, sb)| {
                 (a.priority, a.open)
                     .cmp(&(b.priority, b.open))
                     .then(sa.total_cmp(sb))
             })
-            .map(|(c, _)| c.logo.clone())
+            .and_then(|(c, _)| c.logo.clone())
     }
 }
 
@@ -496,15 +535,106 @@ mod tests {
     fn skips_unusable_logos() {
         let mut unused = logo("a", None, "u/unused");
         unused.in_use = false;
-        let mut jpeg = logo("a", None, "u/jpeg");
-        jpeg.format = Some("JPEG".into());
-        jpeg.width = Some(9999.0);
+        let mut gif = logo("a", None, "u/gif");
+        gif.format = Some("GIF".into());
+        gif.width = Some(9999.0);
         let idx = LogoIndex::build(
             vec![ch("a", "Alpha", "FR", None), ch("b", "Beta", "FR", None)],
-            vec![unused, jpeg, logo("b", None, "u/b")],
+            vec![unused, gif, logo("b", None, "u/b")],
         );
         assert_eq!(idx.find("Alpha"), None);
         assert_eq!(idx.find("Beta").as_deref(), Some("u/b"));
+    }
+
+    #[test]
+    fn separator_rows_never_match() {
+        let idx = LogoIndex::build(
+            vec![
+                ch("fr", "France 5", "FR", None),
+                ch("sp", "Sports", "FR", None),
+                ch("cp", "Canal+", "FR", None),
+                ch("tf1", "TF1", "FR", None),
+            ],
+            vec![
+                logo("fr", None, "u/fr5"),
+                logo("sp", None, "u/sports"),
+                logo("cp", None, "u/cp"),
+                logo("tf1", None, "u/tf1"),
+            ],
+        );
+        assert_eq!(idx.find("##### FRANCE #####"), None);
+        assert_eq!(idx.find("======= SPORTS ======="), None);
+        assert_eq!(idx.find("--- CANAL+ ---"), None);
+        assert_eq!(idx.find("######## MUSIC FR ########"), None);
+        assert_eq!(idx.find("★★ TF1"), None);
+        assert_eq!(idx.find("FR: TF1").as_deref(), Some("u/tf1"));
+        assert_eq!(idx.find("Canal+ - HD").as_deref(), Some("u/cp"));
+    }
+
+    #[test]
+    fn fuzzy_does_not_cross_channel_numbers() {
+        let idx = LogoIndex::build(
+            vec![
+                ch("c14", "CCTV-14", "CN", None),
+                ch("e4", "ESPN 4", "US", None),
+                ch("sp7", "Sky Sport Austria 7", "AT", None),
+                ch("sp", "Eurosport Max", "AT", None),
+            ],
+            vec![
+                logo("c14", None, "u/cctv14"),
+                logo("e4", None, "u/espn4"),
+                logo("sp7", None, "u/sky7"),
+                logo("sp", None, "u/euro"),
+            ],
+        );
+        assert_eq!(idx.find("cctv 4"), None);
+        assert_eq!(idx.find("espn plus 1"), None);
+        assert_eq!(idx.find("sky sport austria 6"), None);
+        // digits on one side only is still allowed
+        assert_eq!(idx.find("Eurosport Maxx 2").as_deref(), Some("u/euro"));
+    }
+
+    #[test]
+    fn jpeg_is_accepted_only_without_png_or_svg() {
+        let mut jpeg = logo("a", None, "u/jpeg");
+        jpeg.format = Some("JPEG".into());
+        jpeg.width = Some(9999.0);
+        let mut webp = logo("c", None, "u/webp");
+        webp.format = Some("webp".into());
+        let idx = LogoIndex::build(
+            vec![ch("a", "Alpha", "FR", None), ch("b", "Beta", "FR", None), ch("c", "Gamma", "FR", None)],
+            vec![jpeg.clone(), logo("a", None, "u/a-png"), webp, {
+                let mut j = jpeg;
+                j.channel = "b".into();
+                j.url = "u/b-jpeg".into();
+                j
+            }],
+        );
+        assert_eq!(idx.find("Alpha").as_deref(), Some("u/a-png"));
+        assert_eq!(idx.find("Beta").as_deref(), Some("u/b-jpeg"));
+        assert_eq!(idx.find("Gamma").as_deref(), Some("u/webp"));
+    }
+
+    #[test]
+    fn exact_hit_without_logo_does_not_fall_back_to_fuzzy() {
+        let idx = LogoIndex::build(
+            vec![ch("m6", "M6 Music", "FR", None), ch("my", "My Music", "AL", None)],
+            vec![logo("my", None, "u/my")],
+        );
+        assert_eq!(idx.find("M6 Music"), None);
+        // another exact channel with a logo still wins
+        let idx = LogoIndex::build(
+            vec![ch("a", "Alpha", "FR", None), ch("b", "Alpha", "DE", None)],
+            vec![logo("b", None, "u/b")],
+        );
+        assert_eq!(idx.find("Alpha").as_deref(), Some("u/b"));
+    }
+
+    #[test]
+    fn strips_more_decorations() {
+        assert_eq!(normalize_name("VIP: CANAL+ ⱽᴵᴾ"), "canal plus");
+        assert_eq!(normalize_name("CANAL+ ʜᴅ"), "canal plus");
+        assert_eq!(normalize_name("SP⚽RTS"), "sp rts");
     }
 
     #[test]
