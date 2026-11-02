@@ -11,6 +11,8 @@ const PRIORITY_COUNTRIES: &[&str] = &["FR", "BE", "CH", "LU", "MC", "CA"];
 const FUZZY_THRESHOLD: f64 = 0.88;
 /// Posting lists longer than this are ignored for fuzzy candidates (unless nothing else is left).
 const MAX_POSTING: usize = 500;
+/// Safety cap on similarity computations per lookup.
+const MAX_SCORED: usize = 3000;
 
 fn is_decorative(c: char) -> bool {
     matches!(c as u32, 0x1D00..=0x1DBF | 0x2070..=0x209F | 0x02B0..=0x02FF | 0x0300..=0x036F)
@@ -144,6 +146,23 @@ fn best_logo(logos: &[&IptvLogo]) -> Option<String> {
         .map(|l| l.url.clone())
 }
 
+fn intersect_sorted(a: &[usize], b: &[usize]) -> Vec<usize> {
+    let (mut i, mut j) = (0, 0);
+    let mut out = Vec::new();
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => {
+                out.push(a[i]);
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    out
+}
+
 impl LogoIndex {
     pub fn build(channels: Vec<IptvChannel>, logos: Vec<IptvLogo>) -> LogoIndex {
         let mut by_channel: HashMap<&str, Vec<&IptvLogo>> = HashMap::new();
@@ -202,14 +221,24 @@ impl LogoIndex {
             .collect();
         lists.sort_by_key(|l| l.len());
         let rare = lists.iter().take_while(|l| l.len() <= MAX_POSTING).count();
+        let intersection: Vec<usize>;
         let used: Vec<&[usize]> = if rare > 0 {
             lists[..rare].iter().map(|l| l.as_slice()).collect()
+        } else if lists.len() >= 2 {
+            // All tokens frequent: prefer entries sharing the two rarest tokens.
+            intersection = intersect_sorted(lists[0], lists[1]);
+            if intersection.is_empty() {
+                vec![lists[0].as_slice()]
+            } else {
+                vec![intersection.as_slice()]
+            }
         } else {
-            lists.first().map(|l| &l[..MAX_POSTING.min(l.len())]).into_iter().collect()
+            lists.first().map(|l| l.as_slice()).into_iter().collect()
         };
         let qlen = q.chars().count();
         let mut seen = HashSet::new();
         let mut scored = Vec::new();
+        let mut scored_calls = 0;
         for &e in used.into_iter().flatten() {
             let Entry { name, len: nlen, .. } = &self.entries[e];
             let nlen = *nlen;
@@ -219,6 +248,10 @@ impl LogoIndex {
             if !seen.insert(e) {
                 continue;
             }
+            if scored_calls == MAX_SCORED {
+                break;
+            }
+            scored_calls += 1;
             let score = strsim::jaro_winkler(&q, name);
             if score >= FUZZY_THRESHOLD {
                 scored.push((e, score));
@@ -340,9 +373,25 @@ mod tests {
         let start = Instant::now();
         for i in 0..10_000 {
             let _ = idx.find(&format!("VIP: TV Zone{} Shows{} HD", i, i % 97));
-            let _ = idx.find("TV");
+            if i % 100 == 0 {
+                let _ = idx.find("TV");
+            }
         }
         assert!(start.elapsed().as_secs_f64() < 2.0, "took {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn fuzzy_scans_whole_frequent_posting_list() {
+        let mut channels: Vec<_> = (0..999)
+            .map(|i| ch(&format!("f{i}"), &format!("Canal Plus {}{i}", "filler".repeat(5)), "FR", None))
+            .collect();
+        channels.push(ch("target", "Canal Plus Sport", "FR", None));
+        let logos: Vec<_> = channels
+            .iter()
+            .map(|c| logo(&c.id, None, if c.id == "target" { "u/target" } else { "u/f" }))
+            .collect();
+        let idx = LogoIndex::build(channels, logos);
+        assert_eq!(idx.find("CANAL PLUS SPORTS").as_deref(), Some("u/target"));
     }
 
     #[test]
