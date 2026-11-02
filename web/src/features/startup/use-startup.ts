@@ -75,9 +75,10 @@ export function useStartup() {
             .catch((e) => reportError(e, "Échec de la vérification du guide des programmes"));
         }
 
-        Promise.resolve()
-          .then(() => api.backfillLogos())
-          .catch((e) => console.warn("Logo backfill failed", e));
+        const backfill = () =>
+          Promise.resolve()
+            .then(() => api.backfillLogos())
+            .catch((e) => console.warn("Logo backfill failed", e));
 
         if (settings.refresh_on_start && !sessionStorage.getItem(REFRESHED_KEY)) {
           sessionStorage.setItem(REFRESHED_KEY, "1");
@@ -92,7 +93,11 @@ export function useStartup() {
             .catch((e) => {
               toast.dismiss(id);
               reportError(e, "Échec de l'actualisation des sources");
-            });
+            })
+            // The refresh rewrites channels: backfill only once it has settled
+            .finally(backfill);
+        } else {
+          void backfill();
         }
 
         if (!isCurrent()) return;

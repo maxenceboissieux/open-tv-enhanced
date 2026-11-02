@@ -139,6 +139,39 @@ describe("logo backfill", () => {
     await waitFor(() => expect(calls("backfill_logos")).toBe(1));
   });
 
+  it("waits for refresh_all to settle before backfilling when refresh_on_start", async () => {
+    let finishRefresh: () => void = () => {};
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case "get_settings": return { ...baseSettings, refresh_on_start: true };
+        case "get_sources": return [source];
+        case "is_container": return false;
+        case "refresh_all": return new Promise<void>((r) => { finishRefresh = r; });
+        default: return undefined;
+      }
+    });
+    mount();
+    await waitFor(() => expect(calls("refresh_all")).toBe(1));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls("backfill_logos")).toBe(0);
+    finishRefresh();
+    await waitFor(() => expect(calls("backfill_logos")).toBe(1));
+  });
+
+  it("backfills even when refresh_all fails", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case "get_settings": return { ...baseSettings, refresh_on_start: true };
+        case "get_sources": return [source];
+        case "is_container": return false;
+        case "refresh_all": throw new Error("offline");
+        default: return undefined;
+      }
+    });
+    mount();
+    await waitFor(() => expect(calls("backfill_logos")).toBe(1));
+  });
+
   it("does not backfill without a source", async () => {
     mockBackend({ sources: [] });
     const router = mount();
