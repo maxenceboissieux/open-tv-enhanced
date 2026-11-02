@@ -36,7 +36,7 @@ export function TopNav() {
       data-testid="top-nav"
       className={cn(
         "fixed inset-x-0 top-0 z-40 flex h-16 items-center gap-6 px-6 transition-colors",
-        scrolled ? "bg-[#0b0b0f]" : "bg-transparent",
+        scrolled ? "bg-[#0b0b0f]" : "bg-transparent [body[data-nav-solid]_&]:bg-[#0b0b0f]",
       )}
     >
       <Link to="/" className="font-extrabold tracking-widest">

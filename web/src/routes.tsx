@@ -2,11 +2,11 @@ import { Outlet, type RouteObject } from "react-router";
 import { ErrorDialog } from "@/components/layout/ErrorDialog";
 import { AppShell } from "@/components/layout/AppShell";
 import { BrowsePage } from "@/features/browse/BrowsePage";
+import { HomePage } from "@/features/home/HomePage";
 import { Toaster } from "@/components/ui/sonner";
 
 const placeholder = (name: string) => () => <div className="p-6">{name}</div>;
 
-const Home = placeholder("Accueil");
 const Setup = placeholder("Configuration");
 const SettingsPage = placeholder("Réglages");
 
@@ -28,7 +28,7 @@ export const routes: RouteObject[] = [
       {
         element: <AppShell />,
         children: [
-          { path: "/", element: <Home /> },
+          { path: "/", element: <HomePage /> },
           { path: "/live", element: <BrowsePage kind="live" /> },
           { path: "/movies", element: <BrowsePage kind="movies" /> },
           { path: "/series", element: <BrowsePage kind="series" /> },

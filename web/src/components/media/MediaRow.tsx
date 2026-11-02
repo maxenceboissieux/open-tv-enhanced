@@ -4,7 +4,7 @@ import { Carousel, type CarouselApi, CarouselContent, CarouselItem, CarouselNext
 import { useGridNavigation } from "@/hooks/use-grid-navigation";
 
 interface MediaRowProps {
-  title: string;
+  title: ReactNode;
   subtitle?: string;
   seeAllHref?: string;
   children: ReactNode;

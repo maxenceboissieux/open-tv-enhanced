@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -30,7 +31,11 @@ function mockBackend(opts: { sources: unknown[]; settings?: Partial<typeof baseS
 
 function mount(path = "/") {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  const view = render(<RouterProvider router={router} />);
+  const view = render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
   return Object.assign(router, { unmount: view.unmount });
 }
 
@@ -54,7 +59,7 @@ describe("useStartup", () => {
   it("renders the shell with a source", async () => {
     mockBackend({ sources: [source] });
     mount();
-    expect(await screen.findByText("Accueil", { selector: "div" })).toBeInTheDocument();
+    expect(await screen.findByTestId("top-nav")).toBeInTheDocument();
     expect(await screen.findByText("Nouveautés — v0.0.0")).toBeInTheDocument();
   });
 
