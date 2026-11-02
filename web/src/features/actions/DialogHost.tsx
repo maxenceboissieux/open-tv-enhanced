@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
 import type { Channel } from "@/api/types";
+import { MediaType } from "@/api/types";
+import { DeleteGroupDialog } from "@/features/custom/DeleteGroupDialog";
+import { EditChannelDialog } from "@/features/custom/EditChannelDialog";
+import { EditGroupDialog } from "@/features/custom/EditGroupDialog";
+import { ImportDialog } from "@/features/custom/ImportDialog";
+import { onCustomDialog, type CustomOpener } from "@/features/custom/custom-dialogs";
 import { EpgDialog } from "@/features/epg/EpgDialog";
 import { RestreamDialog } from "@/features/restream/RestreamDialog";
 import { useDownloadsStore } from "@/store/downloads-store";
@@ -11,15 +17,25 @@ interface Active {
   open: boolean;
 }
 
-const KINDS: DialogKind[] = ["epg", "restream"];
+const KINDS: DialogKind[] = ["epg", "restream", "edit", "deleteGroup"];
+
+interface ActiveCustom {
+  kind: CustomOpener;
+  sourceId: number;
+  open: boolean;
+}
 
 /** Renders the dialog requested through openDialog(). Mount once. */
 export function DialogHost() {
   const [active, setActive] = useState<Active | null>(null);
+  const [custom, setCustom] = useState<ActiveCustom | null>(null);
 
   useEffect(() => {
     const unregister = KINDS.map((kind) =>
-      registerDialog(kind, (channel) => setActive({ kind, channel, open: true })),
+      registerDialog(kind, (channel) => {
+        setCustom(null);
+        setActive({ kind, channel, open: true });
+      }),
     );
     // Actions, not dialogs: they share the registry but render nothing.
     unregister.push(
@@ -31,8 +47,24 @@ export function DialogHost() {
         }
       }),
     );
+    unregister.push(
+      onCustomDialog((kind, sourceId) => {
+        setActive(null);
+        setCustom({ kind, sourceId, open: true });
+      }),
+    );
     return () => unregister.forEach((u) => u());
   }, []);
+
+  if (custom) {
+    const onOpenChange = (open: boolean) => setCustom((c) => (c ? { ...c, open } : c));
+    const { sourceId, open } = custom;
+    if (custom.kind === "addChannel")
+      return <EditChannelDialog mode="add" sourceId={sourceId} open={open} onOpenChange={onOpenChange} />;
+    if (custom.kind === "addGroup")
+      return <EditGroupDialog mode="add" sourceId={sourceId} open={open} onOpenChange={onOpenChange} />;
+    return <ImportDialog sourceId={sourceId} open={open} onOpenChange={onOpenChange} />;
+  }
 
   if (!active) return null;
   const props = {
@@ -45,6 +77,23 @@ export function DialogHost() {
       return <EpgDialog {...props} />;
     case "restream":
       return <RestreamDialog {...props} />;
+    case "edit": {
+      const c = active.channel;
+      const sourceId = c.source_id ?? 0;
+      if (c.media_type === MediaType.Group)
+        return (
+          <EditGroupDialog
+            mode="edit"
+            group={{ id: c.id, name: c.name, image: c.image, source_id: c.source_id, hidden: c.hidden }}
+            sourceId={sourceId}
+            open={props.open}
+            onOpenChange={props.onOpenChange}
+          />
+        );
+      return <EditChannelDialog mode="edit" channel={c} sourceId={sourceId} open={props.open} onOpenChange={props.onOpenChange} />;
+    }
+    case "deleteGroup":
+      return <DeleteGroupDialog group={active.channel} open={props.open} onOpenChange={props.onOpenChange} />;
     default:
       return null;
   }
