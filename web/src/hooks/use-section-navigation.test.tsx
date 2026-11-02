@@ -64,3 +64,28 @@ describe("useSectionNavigation", () => {
     expect(screen.getByTestId("r2a")).toHaveFocus();
   });
 });
+
+describe("useSectionNavigation tablist", () => {
+  it("ArrowUp into a tablist focuses the active tab, not the first one", () => {
+    function TabsHarness() {
+      useSectionNavigation();
+      return (
+        <div>
+          <div data-nav-section="first">
+            <div role="tablist">
+              <button role="tab" data-state="inactive">Favoris</button>
+              <button role="tab" data-state="active">Historique</button>
+            </div>
+          </div>
+          <div data-nav-section="">
+            <div data-nav-item="" tabIndex={0} data-testid="item" />
+          </div>
+        </div>
+      );
+    }
+    render(<TabsHarness />);
+    screen.getByTestId("item").focus();
+    fireEvent.keyDown(screen.getByTestId("item"), { key: "ArrowUp" });
+    expect(screen.getByRole("tab", { name: "Historique" })).toHaveFocus();
+  });
+});

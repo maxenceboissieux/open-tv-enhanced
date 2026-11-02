@@ -6,6 +6,9 @@ const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]), [role
 const OWNS_VERTICAL = 'textarea, select, [role="combobox"], [role="listbox"], [role="menu"], [role="slider"]';
 
 function candidates(section: HTMLElement): HTMLElement[] {
+  // Entering a tablist: land on the active tab, since focusing another one would auto-activate it.
+  const active = section.querySelector<HTMLElement>('[role="tablist"] [role="tab"][data-state="active"]');
+  if (active) return [active];
   const items = Array.from(section.querySelectorAll<HTMLElement>("[data-nav-item]"));
   if (items.length > 0) return items;
   return Array.from(section.querySelectorAll<HTMLElement>(FOCUSABLE));

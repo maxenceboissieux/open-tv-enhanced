@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useState } from "react";
 import { MemoryRouter, useLocation } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ShortcutsDialog } from "@/components/layout/ShortcutsDialog";
 import { useBackKey } from "./use-back-key";
 
@@ -15,6 +15,7 @@ function Harness({ dialog = false }: { dialog?: boolean }) {
       <div data-testid="where">{l.pathname}</div>
       <input id="global-search" aria-label="Rechercher" />
       <button data-nav-item>first</button>
+      <button data-nav-item>second</button>
       {dialog && <div role="dialog" data-state="open" />}
     </>
   );
@@ -59,6 +60,24 @@ describe("useBackKey", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.getByLabelText("Rechercher")).not.toHaveFocus();
     expect(screen.getByText("first")).toHaveFocus();
+  });
+
+  it("after going back, focuses the first item visible in the viewport without scrolling", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      setup(["/live", "/browse/category/1"], false, 1);
+      const rect = (top: number, bottom: number) => () => ({ top, bottom }) as DOMRect;
+      screen.getByText("first").getBoundingClientRect = rect(-300, -100);
+      screen.getByText("second").getBoundingClientRect = rect(100, 300);
+      const focus = vi.spyOn(HTMLElement.prototype, "focus");
+      await userEvent.keyboard("{Backspace}");
+      await vi.advanceTimersByTimeAsync(200);
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+      expect(screen.getByText("second")).toHaveFocus();
+      focus.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("Escape on a non-browse page focuses the first item", async () => {

@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MediaType, ViewType, type Channel } from "@/api/types";
 import { belongsToView, patchCachedChannel } from "./cache-patch";
 
@@ -61,6 +61,18 @@ describe("belongsToView", () => {
   ])("view %s with %j -> %s", (view, extra, expected) => {
     expect(belongsToView(ch(1, extra), view)).toBe(expected);
   });
+});
+
+it("actively refetches home favorites rows on favorite from home", () => {
+  const client = new QueryClient();
+  const homeKey = ["home", "favoritesVod", { view_type: ViewType.Favorites }];
+  const moviesKey = ["home", "movies", { view_type: ViewType.All }];
+  client.setQueryData(homeKey, []);
+  client.setQueryData(moviesKey, [ch(1)]);
+  const spy = vi.spyOn(client, "invalidateQueries");
+  patchCachedChannel(client, ch(1), "favorite");
+  expect(spy).toHaveBeenCalledWith({ queryKey: homeKey, refetchType: "active" });
+  expect(spy).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: moviesKey }));
 });
 
 it("marks views that may gain the item stale without refetching", () => {

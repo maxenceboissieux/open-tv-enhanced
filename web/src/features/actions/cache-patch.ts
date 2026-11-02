@@ -60,6 +60,10 @@ export function patchCachedChannel(queryClient: QueryClient, channel: Channel, c
   for (const q of cache.findAll({ queryKey: ["home"] })) {
     const view = (q.queryKey[2] as Filters | undefined)?.view_type as ViewType | undefined;
     queryClient.setQueryData<Channel[]>(q.queryKey, (old) => (old ? patchList(old, channel, change) : old));
-    if (mayGain(change, view)) void queryClient.invalidateQueries({ queryKey: q.queryKey, refetchType: "none" });
+    if (mayGain(change, view)) {
+      // A new favorite must show up in the mounted home favorites rows right away.
+      const refetchType = change === "favorite" && view === ViewType.Favorites ? "active" : "none";
+      void queryClient.invalidateQueries({ queryKey: q.queryKey, refetchType });
+    }
   }
 }

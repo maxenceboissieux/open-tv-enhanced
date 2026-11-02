@@ -21,7 +21,15 @@ function isEditable(el: Element | null) {
   return el.matches("input, textarea, select") || el.isContentEditable || el.contentEditable === "true";
 }
 
-const focusFirst = () => document.querySelector<HTMLElement>("[data-nav-item]")?.focus();
+/** Focuses the first nav item visible in the viewport (else the first one), without scrolling, so a restored scroll position survives. */
+const focusFirst = () => {
+  const items = Array.from(document.querySelectorAll<HTMLElement>("[data-nav-item]"));
+  const visible = items.find((el) => {
+    const r = el.getBoundingClientRect();
+    return r.bottom > 0 && r.top < window.innerHeight;
+  });
+  (visible ?? items[0])?.focus({ preventScroll: true });
+};
 
 /** Back key (Escape / BrowserBack / Backspace outside inputs), parity with the legacy goBackHotkey. */
 export function useBackKey() {

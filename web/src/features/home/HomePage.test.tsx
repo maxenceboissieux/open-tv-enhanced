@@ -126,20 +126,22 @@ describe("HomePage", () => {
     expect(await screen.findByText("Le Journal")).toBeInTheDocument();
   });
 
-  it("toggles the hero favorite by patching the cached rows", async () => {
+  it("toggles the hero favorite by patching cached rows and refetching only the favorites rows", async () => {
     const movie = { ...live, id: 9, name: "Un Film", media_type: MediaType.Movie, image: "http://x/y.png", favorite: false };
     mockSearch((f) => (f.view_type === ViewType.History || (f.view_type === ViewType.All && f.media_types?.[0] === MediaType.Movie) ? [movie] : []));
     renderHome();
     const btn = await screen.findByRole("button", { name: /Ma liste/ });
-    const searchCalls = () => vi.mocked(invoke).mock.calls.filter((c) => c[0] === "search").length;
-    const before = searchCalls();
+    const views = () =>
+      vi.mocked(invoke).mock.calls.filter((c) => c[0] === "search").map((c) => (c[1] as { filters: Filters }).filters.view_type);
+    const before = views();
     fireEvent.click(btn);
     await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("favorite_channel", { channelId: 9 }));
     await waitFor(() => expect(screen.getByRole("button", { name: /Ma liste/ })).toHaveAttribute("aria-pressed", "true"));
-    expect(searchCalls()).toBe(before);
+    await waitFor(() => expect(views().filter((v) => v === ViewType.Favorites).length).toBe(before.filter((v) => v === ViewType.Favorites).length + 2));
+    expect(views().filter((v) => v !== ViewType.Favorites)).toHaveLength(before.filter((v) => v !== ViewType.Favorites).length);
   });
 
-  it("filters out row cards that do not belong to their view", async () => {
+  it("drops a row card that was unfavorited in the cache without refetching", async () => {
     mockSearch((f) =>
       f.view_type === ViewType.Favorites && f.media_types?.length === 2
         ? [{ ...live, id: 7, name: "Fav Film", media_type: MediaType.Movie, image: "http://x/y.png", favorite: false }]
