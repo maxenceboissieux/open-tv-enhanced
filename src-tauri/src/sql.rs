@@ -49,7 +49,7 @@ fn create_structure() -> Result<()> {
     create_structure_on(&sql)
 }
 
-fn create_structure_on(sql: &rusqlite::Connection) -> Result<()> {
+pub(crate) fn create_structure_on(sql: &rusqlite::Connection) -> Result<()> {
     sql.execute_batch(
         r#"
 CREATE TABLE "sources" (
@@ -137,7 +137,7 @@ fn apply_migrations() -> Result<()> {
     Ok(())
 }
 
-fn migrations() -> Migrations<'static> {
+pub(crate) fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(
             r#"
@@ -1858,6 +1858,23 @@ pub fn update_source_last_updated(source_id: i64) -> Result<()> {
         "UPDATE sources SET last_updated = ? WHERE id = ?",
         params![chrono::Utc::now().timestamp(), source_id],
     )?;
+    Ok(())
+}
+
+pub fn live_channels_without_logo(conn: &rusqlite::Connection) -> Result<Vec<(i64, String)>> {
+    let mut stmt =
+        conn.prepare("SELECT id, name FROM channels WHERE media_type = 0 AND logo IS NULL")?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+pub fn set_logos(tx: &Transaction, rows: &[(i64, String)]) -> Result<()> {
+    let mut stmt = tx.prepare("UPDATE channels SET logo = ?1 WHERE id = ?2")?;
+    for (id, logo) in rows {
+        stmt.execute(params![logo, id])?;
+    }
     Ok(())
 }
 

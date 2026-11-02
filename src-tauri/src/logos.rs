@@ -284,6 +284,26 @@ pub fn assign_logo(channel: &mut crate::types::Channel, index: Option<&LogoIndex
     }
 }
 
+const BACKFILL_BATCH: usize = 1000;
+
+/// Assigns a logo (URL, or '' when unmatched) to every live channel never examined.
+/// Writes in transactions of at most `BACKFILL_BATCH` rows. Returns rows processed.
+pub fn backfill_on(conn: &mut rusqlite::Connection, index: &LogoIndex) -> anyhow::Result<usize> {
+    let pending = crate::sql::live_channels_without_logo(conn)?;
+    let mut done = 0;
+    for chunk in pending.chunks(BACKFILL_BATCH) {
+        let rows: Vec<(i64, String)> = chunk
+            .iter()
+            .map(|(id, name)| (*id, index.find(name).unwrap_or_default()))
+            .collect();
+        let tx = conn.transaction()?;
+        crate::sql::set_logos(&tx, &rows)?;
+        tx.commit()?;
+        done += rows.len();
+    }
+    Ok(done)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -506,5 +526,35 @@ mod tests {
             idx.find("FR: RMC SPORT 1 HEVC").as_deref(),
             Some("https://i.imgur.com/NsFTG7u.png")
         );
+    }
+
+    #[test]
+    fn backfill_on_updates_only_unexamined_live_rows() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::sql::create_structure_on(&conn).unwrap();
+        crate::sql::migrations().to_latest(&mut conn).unwrap();
+        for (name, mt, logo) in [
+            ("TF1", 0, None),
+            ("Zzzqxv Unknown", 0, None),
+            ("TF1", 1, None),
+            ("TF1", 0, Some("x")),
+        ] {
+            conn.execute(
+                "INSERT INTO channels (name, url, media_type, logo) VALUES (?1, 'http://x', ?2, ?3)",
+                rusqlite::params![name, mt, logo],
+            )
+            .unwrap();
+        }
+        let idx = fixture();
+        assert_eq!(backfill_on(&mut conn, &idx).unwrap(), 2);
+        let get = |id: i64| -> Option<String> {
+            conn.query_row("SELECT logo FROM channels WHERE id = ?1", [id], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(get(1), Some("u/tf1".to_string()));
+        assert_eq!(get(2), Some(String::new()));
+        assert_eq!(get(3), None);
+        assert_eq!(get(4), Some("x".to_string()));
+        assert_eq!(backfill_on(&mut conn, &idx).unwrap(), 0);
     }
 }

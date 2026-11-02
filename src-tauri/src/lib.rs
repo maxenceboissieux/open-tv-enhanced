@@ -59,6 +59,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            backfill_logos,
             get_m3u8,
             get_m3u8_from_link,
             play,
@@ -200,6 +201,39 @@ fn build_tray_icon(app: &mut tauri::App) -> anyhow::Result<()> {
 
 fn map_err_frontend(e: Error) -> String {
     return format!("{:?}", e);
+}
+
+static BACKFILL_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+struct BackfillGuard;
+impl Drop for BackfillGuard {
+    fn drop(&mut self) {
+        BACKFILL_RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[tauri::command]
+async fn backfill_logos(app: AppHandle) -> Result<usize, String> {
+    use std::sync::atomic::Ordering;
+    use tauri::Emitter;
+    if BACKFILL_RUNNING.swap(true, Ordering::SeqCst) {
+        return Ok(0);
+    }
+    let _guard = BackfillGuard;
+    let Some(index) = logo_catalog::get_index().await else {
+        return Ok(0);
+    };
+    let n = tokio::task::spawn_blocking(move || -> anyhow::Result<usize> {
+        let mut conn = sql::get_conn()?;
+        logos::backfill_on(&mut conn, &index)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(map_err_frontend)?;
+    if n > 0 {
+        app.emit("logos_updated", n).map_err(|e| e.to_string())?;
+    }
+    Ok(n)
 }
 
 #[tauri::command]
