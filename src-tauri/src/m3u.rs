@@ -326,6 +326,7 @@ fn get_channel_from_lines(
         episode_num: None,
         hidden: Some(false),
         logo: None,
+        ..Default::default()
     };
     Ok(channel)
 }

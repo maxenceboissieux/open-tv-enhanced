@@ -9,7 +9,7 @@ use crate::types::{
     IdName, Season,
 };
 use crate::{
-    media_type, source_type,
+    media_type, source_type, versions,
     types::{Channel, ChannelHttpHeaders, Filters, Source},
     view_type,
 };
@@ -259,6 +259,17 @@ pub(crate) fn migrations() -> Migrations<'static> {
               UPDATE channels SET logo = '' WHERE source_id IN (SELECT id FROM sources WHERE source_type = 3);
             "#,
         ),
+        // Version grouping: tmdb id, clean title, language label and uhd flag (movies and series)
+        M::up(
+            r#"
+              ALTER TABLE channels ADD COLUMN tmdb INTEGER;
+              ALTER TABLE channels ADD COLUMN title TEXT;
+              ALTER TABLE channels ADD COLUMN lang TEXT;
+              ALTER TABLE channels ADD COLUMN uhd INTEGER;
+              CREATE INDEX IF NOT EXISTS index_channels_tmdb ON channels(source_id, media_type, tmdb);
+              CREATE INDEX IF NOT EXISTS index_channels_title ON channels(title);
+            "#,
+        ),
     ])
 }
 
@@ -320,10 +331,14 @@ pub fn insert_season(tx: &Transaction, season: Season) -> Result<i64> {
 }
 
 pub fn insert_channel(tx: &Transaction, channel: Channel) -> Result<()> {
+    let annotate = channel.media_type == media_type::MOVIE || channel.media_type == media_type::SERIE;
+    let title = annotate.then(|| versions::clean_title(&channel.name));
+    let lang = annotate.then(|| versions::lang_label(&channel.name, channel.group.as_deref()));
+    let uhd = annotate.then(|| versions::is_uhd(&channel.name));
     tx.execute(
         r#"
-INSERT INTO channels (name, group_id, image, url, source_id, media_type, series_id, favorite, stream_id, tv_archive, season_id, episode_num, logo)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO channels (name, group_id, image, url, source_id, media_type, series_id, favorite, stream_id, tv_archive, season_id, episode_num, logo, tmdb, title, lang, uhd)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (name, source_id, url, series_id, season_id)
 DO UPDATE SET
     url = excluded.url,
@@ -333,7 +348,11 @@ DO UPDATE SET
     series_id = excluded.series_id,
     tv_archive = excluded.tv_archive,
     season_id = excluded.season_id,
-    logo = excluded.logo;
+    logo = excluded.logo,
+    tmdb = excluded.tmdb,
+    title = excluded.title,
+    lang = excluded.lang,
+    uhd = excluded.uhd;
 "#,
         params![
             channel.name,
@@ -348,7 +367,11 @@ DO UPDATE SET
             channel.tv_archive,
             channel.season_id,
             channel.episode_num,
-            channel.logo
+            channel.logo,
+            channel.tmdb,
+            title,
+            lang,
+            uhd
         ],
     )?;
     Ok(())
@@ -636,6 +659,7 @@ fn season_row_to_channel(row: &Row) -> std::result::Result<Channel, rusqlite::Er
         episode_num: None,
         hidden: Some(false),
         logo: None,
+        ..Default::default()
     })
 }
 
@@ -888,14 +912,14 @@ fn search_hidden(filters: Filters) -> Result<Vec<Channel>> {
 
     let sql_query = format!(
         r#"
-        SELECT id, image, name, series_id, source_id, stream_id, tv_archive, url, episode_num, hidden, media_type, NULL as group_id, NULL as season_id, favorite, logo
+        SELECT id, image, name, series_id, source_id, stream_id, tv_archive, url, episode_num, hidden, media_type, NULL as group_id, NULL as season_id, favorite, logo, tmdb, title, lang, uhd
         FROM channels
         WHERE ({})
         AND media_type IN ({})
         AND source_id IN ({})
         AND hidden = 1
         UNION ALL
-        SELECT id, image, name, NULL as series_id, source_id, NULL as stream_id, NULL as tv_archive, NULL as url, NULL as episode_num, hidden, 3 as media_type, NULL as group_id, NULL as season_id, 0 as favorite, NULL as logo
+        SELECT id, image, name, NULL as series_id, source_id, NULL as stream_id, NULL as tv_archive, NULL as url, NULL as episode_num, hidden, 3 as media_type, NULL as group_id, NULL as season_id, 0 as favorite, NULL as logo, NULL as tmdb, NULL as title, NULL as lang, NULL as uhd
         FROM groups
         WHERE ({})
         AND source_id IN ({})
@@ -1049,6 +1073,7 @@ fn row_to_group(row: &Row) -> std::result::Result<Channel, rusqlite::Error> {
         episode_num: None,
         hidden: row.get("hidden")?,
         logo: None,
+        ..Default::default()
     };
     Ok(channel)
 }
@@ -1071,6 +1096,11 @@ fn row_to_channel(row: &Row) -> std::result::Result<Channel, rusqlite::Error> {
         season_id: row.get("season_id")?,
         hidden: row.get("hidden")?,
         logo: row.get("logo")?,
+        tmdb: row.get("tmdb")?,
+        title: row.get("title")?,
+        lang: row.get("lang")?,
+        uhd: row.get("uhd")?,
+        ..Default::default()
     };
     Ok(channel)
 }
@@ -1598,6 +1628,7 @@ fn row_to_custom_channel(row: &Row) -> Result<CustomChannel, rusqlite::Error> {
             episode_num: None,
             hidden: Some(false),
             logo: None,
+            ..Default::default()
         },
         headers: Some(ChannelHttpHeaders {
             http_origin: row.get("http_origin")?,
@@ -1931,6 +1962,61 @@ mod tests {
     use rusqlite::Connection;
 
     #[test]
+    fn insert_channel_annotates_vod() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_structure_on(&conn).unwrap();
+        migrations().to_latest(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO sources (id, name, source_type) VALUES (1, 's', 1)",
+            [],
+        )
+        .unwrap();
+        let tx = conn.transaction().unwrap();
+        let base = Channel {
+            url: Some("http://x/1".into()),
+            source_id: Some(1),
+            ..Default::default()
+        };
+        insert_channel(
+            &tx,
+            Channel {
+                name: "FR -4K Dune - 2021-4k".into(),
+                group: Some("|FR| ✪ MY CANAL".into()),
+                media_type: 1,
+                tmdb: Some(438631),
+                ..base.clone()
+            },
+        )
+        .unwrap();
+        insert_channel(
+            &tx,
+            Channel {
+                name: "FR -4K Dune - 2021-4k".into(),
+                url: Some("http://x/2".into()),
+                media_type: 0,
+                ..base
+            },
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        let mut stmt = conn
+            .prepare("SELECT * FROM channels ORDER BY media_type DESC")
+            .unwrap();
+        let rows: Vec<Channel> = stmt
+            .query_map([], row_to_channel)
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(rows[0].tmdb, Some(438631));
+        assert_eq!(rows[0].title.as_deref(), Some("Dune (2021)"));
+        assert_eq!(rows[0].lang.as_deref(), Some("VF"));
+        assert_eq!(rows[0].uhd, Some(true));
+        assert_eq!(rows[1].title, None);
+        assert_eq!(rows[1].lang, None);
+        assert_eq!(rows[1].uhd, None);
+    }
+
+    #[test]
     fn logo_migration_adds_and_roundtrips_column() {
         let mut conn = Connection::open_in_memory().unwrap();
         create_structure_on(&conn).unwrap();
@@ -1972,6 +2058,7 @@ mod tests {
                 episode_num: None,
                 hidden: None,
                 logo: None,
+                ..Default::default()
             },
             headers: None,
         }
@@ -2023,9 +2110,15 @@ mod tests {
         create_structure_on(&conn).unwrap();
         let m = migrations();
         m.to_latest(&mut conn).unwrap();
-        // rewind one step so the final migration runs again over the data below
+        // rewind to just before the logo reset (the version grouping migration comes after it)
+        conn.execute_batch(
+            "DROP INDEX index_channels_tmdb; DROP INDEX index_channels_title;
+             ALTER TABLE channels DROP COLUMN tmdb; ALTER TABLE channels DROP COLUMN title;
+             ALTER TABLE channels DROP COLUMN lang; ALTER TABLE channels DROP COLUMN uhd;",
+        )
+        .unwrap();
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        conn.execute_batch(&format!("PRAGMA user_version = {}", v - 1)).unwrap();
+        conn.execute_batch(&format!("PRAGMA user_version = {}", v - 2)).unwrap();
         conn.execute("INSERT INTO sources (id, name, source_type) VALUES (1, 'c', 3)", []).unwrap();
         conn.execute("INSERT INTO sources (id, name, source_type) VALUES (2, 'x', 2)", []).unwrap();
         for (name, mt, sid, logo) in [

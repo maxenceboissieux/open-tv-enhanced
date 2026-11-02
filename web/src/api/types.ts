@@ -56,6 +56,12 @@ export interface Channel {
   episode_num?: number | null;
   hidden: boolean | null;
   logo?: string | null;
+  tmdb?: number | null;
+  title?: string | null;
+  lang?: string | null;
+  uhd?: boolean | null;
+  versions?: number | null;
+  has_preferred?: boolean | null;
   /** Client-only: set when removed from history while cached pages stay intact. Never produced by the backend. */
   _removedFromHistory?: true;
 }

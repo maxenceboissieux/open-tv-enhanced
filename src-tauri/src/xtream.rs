@@ -56,6 +56,8 @@ struct XtreamStream {
     container_extension: Option<String>,
     #[serde(default)]
     tv_archive: serde_json::Value,
+    #[serde(default)]
+    tmdb: serde_json::Value,
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 struct XtreamSeries {
@@ -319,6 +321,8 @@ fn convert_xtream_live_to_channel(
         episode_num: None,
         hidden: Some(false),
         logo: None,
+        tmdb: parse_tmdb(&stream.tmdb),
+        ..Default::default()
     })
 }
 
@@ -502,6 +506,10 @@ fn get_serde_json_i64(value: &serde_json::Value) -> Option<i64> {
         .or_else(|| value.as_i64())
 }
 
+fn parse_tmdb(v: &serde_json::Value) -> Option<i64> {
+    get_serde_json_i64(v).filter(|id| *id > 0)
+}
+
 fn xtream_season_to_season(season: XtreamSeason, source_id: i64, series_id: u64) -> Result<Season> {
     let season_number = get_serde_json_i64(&season.season_number).context("no season number")?;
     Ok(Season {
@@ -544,6 +552,7 @@ fn episode_to_channel(
         tv_archive: None,
         hidden: Some(false),
         logo: None,
+        ..Default::default()
     })
 }
 
@@ -671,6 +680,16 @@ pub async fn get_all_expiries() -> Result<HashMap<i64, i64>> {
 #[cfg(test)]
 mod test_xtream {
     use super::*;
+
+    #[test]
+    fn parse_tmdb_forms() {
+        use serde_json::json;
+        assert_eq!(parse_tmdb(&json!("97546")), Some(97546));
+        assert_eq!(parse_tmdb(&json!(97546)), Some(97546));
+        for v in [json!(""), json!("0"), json!(0), json!(null), json!("abc")] {
+            assert_eq!(parse_tmdb(&v), None);
+        }
+    }
 
     fn base_url() -> Url {
         Url::parse("http://provider.local/streaming/timeshift.php").unwrap()

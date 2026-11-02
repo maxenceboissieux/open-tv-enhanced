@@ -413,6 +413,7 @@ mod tests {
             episode_num: None,
             hidden: None,
             logo: None,
+            ..Default::default()
         }
     }
 
