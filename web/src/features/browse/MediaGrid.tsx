@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowUp, Inbox, Loader2 } from "lucide-react";
 import { MediaType, ViewType, type Channel } from "@/api/types";
 import { MediaCard } from "@/components/media/MediaCard";
@@ -72,6 +72,16 @@ export function MediaGrid({
     return () => observer.disconnect();
   }, [hasNextPage, isFetchingNextPage, isNextPageError, onLoadMore, items.length]);
 
+  // Stable keys; pages can overlap when the list shifts between fetches, so drop repeated items.
+  const unique = useMemo(() => {
+    const seen = new Set<string>();
+    return items.filter((c) => {
+      const k = `${c.media_type}-${c.id}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }, [items]);
   const compact = items.some((c) => c.media_type === MediaType.Movie || c.media_type === MediaType.Serie || c.media_type === MediaType.Season);
   const min = compact || (isLoading && route.kind !== "live") ? 150 : 220;
   const gridStyle = { gridTemplateColumns: `repeat(auto-fill, minmax(${min}px, 1fr))` };
@@ -104,8 +114,8 @@ export function MediaGrid({
           ? Array.from({ length: 18 }, (_, i) => (
               <Skeleton key={i} data-testid="grid-skeleton" className={min === 150 ? "aspect-[2/3]" : "h-20"} />
             ))
-          : items.map((c, i) => (
-              <div key={`${c.id}-${i}`} className="relative">
+          : unique.map((c) => (
+              <div key={`${c.media_type}-${c.id}`} className="relative">
                 <ChannelActionMenu channel={c} view={viewType}>
                   {(menu) => <MediaCard channel={c} menu={menu} onActivate={() => void activate(c)} />}
                 </ChannelActionMenu>

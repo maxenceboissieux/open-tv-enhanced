@@ -7,6 +7,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { reportError } from "@/lib/errors";
 import { __resetStartupForTests } from "./use-startup";
 import type { Settings } from "@/api/types";
+import { queryClient } from "@/lib/query-client";
 import { routes } from "@/routes";
 import { useAppStore } from "@/store/app-store";
 
@@ -132,6 +133,17 @@ describe("useStartup", () => {
 describe("reportError", () => {
   it("does not throw on undefined", () => {
     expect(() => reportError(undefined)).not.toThrow();
+  });
+});
+
+describe("refresh on start", () => {
+  it("refreshes home and search data once the sources are refreshed", async () => {
+    const spy = vi.spyOn(queryClient, "invalidateQueries");
+    mockBackend({ sources: [source], settings: { refresh_on_start: true } });
+    mount();
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ["search"] }));
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["home"] });
+    spy.mockRestore();
   });
 });
 

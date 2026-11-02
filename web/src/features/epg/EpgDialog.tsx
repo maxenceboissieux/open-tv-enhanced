@@ -82,7 +82,8 @@ export function EpgDialog({ channel, open, onOpenChange }: Props) {
   }
 
   function replayChannel(epg: EPG): Channel {
-    return { ...channel, url: epg.timeshift_url, media_type: MediaType.Movie };
+    // id -1 (as the legacy app): a replay must not cancel or mark the live channel as playing.
+    return { ...channel, id: -1, url: epg.timeshift_url, media_type: MediaType.Movie };
   }
 
   function toggleExpanded(id: string) {

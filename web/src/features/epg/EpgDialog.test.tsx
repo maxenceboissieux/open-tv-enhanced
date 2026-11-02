@@ -101,11 +101,12 @@ it("shows badges, replays and offers download for archive programmes", async () 
   fireEvent.click(screen.getByText("Revoir"));
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("play", {
-      channel: { ...channel, url: "http://ts", media_type: MediaType.Movie },
+      channel: { ...channel, id: -1, url: "http://ts", media_type: MediaType.Movie },
       record: false,
       path: undefined,
     }),
   );
+  expect(invoke).not.toHaveBeenCalledWith("add_last_watched", expect.anything());
 });
 
 it("shows empty and error states", async () => {

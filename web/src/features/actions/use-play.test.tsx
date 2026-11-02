@@ -6,6 +6,7 @@ import { MediaType, type Channel } from "@/api/types";
 import { useAppStore } from "@/store/app-store";
 import { reportError } from "@/lib/errors";
 import { usePlaybackStore } from "@/store/playback-store";
+import { queryClient } from "@/lib/query-client";
 import { usePlay } from "./use-play";
 
 vi.mock("@/lib/errors", () => ({ reportError: vi.fn() }));
@@ -65,6 +66,17 @@ describe("usePlay", () => {
     expect(usePlaybackStore.getState().isPlaying(7)).toBe(false);
     expect(reportError).toHaveBeenCalledWith("boom");
     expect(invoke).toHaveBeenCalledWith("add_last_watched", { id: 7 });
+  });
+
+  it("refreshes the home rows once playback ended", async () => {
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    const spy = vi.spyOn(queryClient, "invalidateQueries");
+    const { result } = renderHook(() => usePlay());
+    await act(async () => {
+      await result.current.play(channel);
+    });
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ["home"] }));
+    spy.mockRestore();
   });
 
   it("asks for a path when always_ask_save", async () => {

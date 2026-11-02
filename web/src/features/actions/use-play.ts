@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { api } from "@/api/commands";
 import type { Channel } from "@/api/types";
+import { queryClient } from "@/lib/query-client";
 import { reportError } from "@/lib/errors";
 import { formatTimestamp, sanitizeFileName } from "@/lib/files";
 import { useAppStore } from "@/store/app-store";
@@ -39,7 +40,16 @@ export function usePlay() {
     } finally {
       usePlaybackStore.getState().stop(id);
     }
-    api.addLastWatched(id).catch((e) => reportError(e));
+    if (id >= 0) {
+      api
+        .addLastWatched(id)
+        .then(() => {
+          // "Reprendre" and the history views changed; history views are only marked stale.
+          void queryClient.invalidateQueries({ queryKey: ["home"] });
+          void queryClient.invalidateQueries({ queryKey: ["search"], refetchType: "none" });
+        })
+        .catch((e) => reportError(e));
+    }
   }, []);
   return { play };
 }

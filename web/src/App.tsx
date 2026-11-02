@@ -1,9 +1,8 @@
 import { useMemo } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createBrowserRouter, RouterProvider } from "react-router";
+import { queryClient } from "./lib/query-client";
 import { routes } from "./routes";
-
-const queryClient = new QueryClient();
 
 export default function App() {
   const router = useMemo(() => createBrowserRouter(routes), []);

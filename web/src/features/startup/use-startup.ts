@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { api } from "@/api/commands";
+import { queryClient } from "@/lib/query-client";
 import { reportError } from "@/lib/errors";
 import { routeForDefaultView } from "@/lib/default-view";
 import { SourceType } from "@/api/types";
@@ -65,7 +66,11 @@ export function useStartup() {
           const id = toast.loading("Actualisation des sources…");
           Promise.resolve()
             .then(() => api.refreshAll())
-            .then(() => toast.success("Sources actualisées", { id }))
+            .then(() => {
+              toast.success("Sources actualisées", { id });
+              void queryClient.invalidateQueries({ queryKey: ["home"] });
+              void queryClient.invalidateQueries({ queryKey: ["search"] });
+            })
             .catch((e) => {
               toast.dismiss(id);
               reportError(e, "Échec de l'actualisation des sources");

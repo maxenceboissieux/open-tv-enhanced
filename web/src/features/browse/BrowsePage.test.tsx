@@ -231,3 +231,28 @@ describe("MediaGrid infinite scroll", () => {
     expect(calls("search")).toHaveLength(before);
   });
 });
+
+describe("MediaGrid keys", () => {
+  it("renders an item that appears twice across pages only once", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <MediaGrid
+            route={{ kind: "series" }}
+            viewType={0}
+            items={[serie, { ...serie }, { ...serie, media_type: MediaType.Movie }]}
+            isLoading={false}
+            hasNextPage={false}
+            isFetchingNextPage={false}
+            onLoadMore={() => {}}
+            isError={false}
+            isNextPageError={false}
+            onRetry={() => {}}
+            emptyMessage="x"
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getAllByRole("button", { name: "Ma Série" })).toHaveLength(2);
+  });
+});

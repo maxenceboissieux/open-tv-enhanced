@@ -5,6 +5,14 @@ import { nextFocusIndex } from "./grid-nav";
 const grid = [0, 1, 2, 3, 4, 5].map((i) => ({ top: i < 3 ? 0 : 100, left: (i % 3) * 100 }));
 
 describe("nextFocusIndex", () => {
+  it("treats tops a few px apart (hover scale) as the same row", () => {
+    const scaled = grid.map((r, i) => (i === 1 ? { ...r, top: r.top - 6 } : r));
+    expect(nextFocusIndex(scaled, 1, "down")).toBe(4);
+    expect(nextFocusIndex(scaled, 4, "up")).toBe(1);
+    expect(nextFocusIndex(scaled, 0, "down")).toBe(3);
+    expect(nextFocusIndex(scaled, 3, "up")).toBe(0);
+    expect(nextFocusIndex(scaled, 1, "up")).toBe(1);
+  });
   it("moves right", () => expect(nextFocusIndex(grid, 0, "right")).toBe(1));
   it("moves down", () => expect(nextFocusIndex(grid, 1, "down")).toBe(4));
   it("moves up", () => expect(nextFocusIndex(grid, 4, "up")).toBe(1));
