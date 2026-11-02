@@ -61,6 +61,7 @@ export function HomePage() {
         queryKey: ["home", name, filters],
         queryFn: () => api.search(filters),
         refetchOnWindowFocus: false,
+        enabled: sourceIds.length > 0,
       };
     }),
   });
@@ -71,7 +72,7 @@ export function HomePage() {
     if (anyError) reportError("Impossible de charger une partie de l'accueil");
   }, [anyError]);
   const allEmpty = NAMES.every((n) => rows[n].length === 0);
-  const pending = results.some((r) => r.isPending);
+  const pending = results.some((r) => r.isLoading);
 
   const featured = pickFeatured({ favorites: [...rows.favoritesLive, ...rows.favoritesVod], history: rows.history });
   const resume = rows.history.filter((c) => c.media_type !== MediaType.Livestream);

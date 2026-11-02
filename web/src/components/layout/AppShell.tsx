@@ -1,3 +1,4 @@
+import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { Outlet } from "react-router";
@@ -17,8 +18,20 @@ export function AppShell() {
   useSectionNavigation();
   const [helpOpen, setHelpOpen] = useState(false);
   useHotkeys("f1", () => setHelpOpen(true), { preventDefault: true, enableOnFormTags: true });
-  const { showWhatsNew, closeWhatsNew } = useStartup();
+  const { ready, showWhatsNew, closeWhatsNew } = useStartup();
   const appVersion = useAppStore((s) => s.appVersion);
+  if (!ready) {
+    return (
+      <div
+        role="status"
+        aria-label="Chargement"
+        className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#0b0b0f] text-foreground"
+      >
+        <span className="text-2xl font-extrabold tracking-widest">OPEN TV</span>
+        <Loader2 className="size-6 animate-spin text-zinc-500" />
+      </div>
+    );
+  }
   return (
     <div className="min-h-screen bg-[#0b0b0f] text-foreground">
       <TopNav />

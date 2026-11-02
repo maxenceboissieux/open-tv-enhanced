@@ -100,7 +100,7 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
           : [];
   const invalidParams = required.some((k) => !Number.isFinite(route[k] as number));
 
-  const search = useSearch(filters, !invalidParams);
+  const search = useSearch(filters, !invalidParams && enabledSourceIds.length > 0);
   const { error, errorUpdatedAt, isError, isFetchNextPageError } = search;
   useEffect(() => {
     if (error) reportError(error, "Impossible de charger la liste");
@@ -190,7 +190,7 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
         route={route}
         viewType={filters.view_type as ViewType}
         items={items}
-        isLoading={search.isPending}
+        isLoading={search.isLoading}
         hasNextPage={hasNextPage}
         isFetchingNextPage={isFetchingNextPage}
         onLoadMore={loadMore}

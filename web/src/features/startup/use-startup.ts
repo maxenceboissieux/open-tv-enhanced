@@ -25,6 +25,8 @@ export function useStartup() {
   const locationRef = useRef(location);
   locationRef.current = location;
   const [showWhatsNew, setShowWhatsNew] = useState(false);
+  // True once sources/settings are loaded and the no-source / default-view redirects were decided.
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -37,7 +39,11 @@ export function useStartup() {
           navigate("/setup");
           return;
         }
-        if (!settings || startupDone) return;
+        if (!settings) return;
+        if (startupDone) {
+          setReady(true);
+          return;
+        }
         startupDone = true;
 
         try {
@@ -70,11 +76,14 @@ export function useStartup() {
           const target = routeForDefaultView(settings.default_view);
           if (target !== "/") navigate(target, { replace: true });
         }
+        setReady(true);
 
         const version = await getVersion();
         useAppStore.setState({ appVersion: version });
         if (version !== localStorage.getItem(LAST_SEEN_VERSION_KEY)) setShowWhatsNew(true);
       } catch (e) {
+        const { loaded, settings } = useAppStore.getState();
+        if (loaded && settings && useAppStore.getState().sources.size > 0) setReady(true);
         reportError(e, "Échec du démarrage");
       }
     })();
@@ -82,5 +91,5 @@ export function useStartup() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return { showWhatsNew, closeWhatsNew: () => setShowWhatsNew(false) };
+  return { ready, showWhatsNew, closeWhatsNew: () => setShowWhatsNew(false) };
 }

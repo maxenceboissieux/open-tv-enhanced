@@ -134,3 +134,34 @@ describe("reportError", () => {
     expect(() => reportError(undefined)).not.toThrow();
   });
 });
+
+describe("loading gate", () => {
+  it("shows a splash and runs no query until sources and settings are loaded", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case "get_settings": await gate; return baseSettings;
+        case "get_sources": await gate; return [source];
+        case "is_container": return false;
+        case "search": return [];
+        default: return undefined;
+      }
+    });
+    mount();
+    expect(screen.getByRole("status", { name: "Chargement" })).toBeInTheDocument();
+    expect(screen.queryByText("Rien à afficher pour l'instant")).not.toBeInTheDocument();
+    expect(calls("search")).toBe(0);
+    release();
+    expect(await screen.findByText("Rien à afficher pour l'instant")).toBeInTheDocument();
+    expect(calls("search")).toBeGreaterThan(0);
+  });
+
+  it("does not flash the shell before redirecting to /setup", async () => {
+    mockBackend({ sources: [] });
+    const router = mount();
+    expect(screen.queryByTestId("top-nav")).not.toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/setup"));
+    expect(screen.queryByTestId("top-nav")).not.toBeInTheDocument();
+  });
+});
