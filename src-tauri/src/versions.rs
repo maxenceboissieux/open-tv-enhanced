@@ -9,6 +9,12 @@ const FRANCOPHONE: [&str; 4] = ["FR", "BE", "CH", "CA"];
 const PLATFORMS: [&str; 3] = ["hbo", "osn", "nf"];
 const QUALITY_TOKENS: [&str; 4] = ["4k", "4kl", "uhd", "ᵁᴴᴰ"];
 const SUBTITLE_MARKERS: [&str; 4] = ["sub", "vostfr", "vost", "vose"];
+/// Category codes that name a quality or an offer, not a language
+const NOT_LANGUAGES: [&str; 8] = ["4K", "UHD", "HD", "FHD", "VIP", "3D", "PPV", "EX"];
+/// Language codes that are also English words ("Break-In", "Kill-It")
+const AMBIGUOUS_LANGUAGES: [&str; 2] = ["in", "it"];
+/// Bare multi-audio marker (`(2018) multi`, `-MULTI`), labelled MULTI
+const MULTI: &str = "multi";
 /// Name markers read as a language. Deliberately a closed list: "Spider-Man" or "Plug-ins"
 /// must not turn into a language.
 const LANGUAGES: [&str; 33] = [
@@ -73,8 +79,8 @@ fn remove_quality(name: &str) -> String {
     collapse_spaces(&kept.replace("( )", "").replace("()", ""))
 }
 
-/// Strips leading `XX - ` prefixes (language or platform). Returns the rest and the first
-/// language code met, lowercased.
+/// Strips leading `XX - ` prefixes (2 or 3 capitals: language, platform or any other code).
+/// Returns the rest and the first language code met, lowercased.
 fn strip_prefixes(name: &str) -> (String, Option<String>) {
     let mut s = name.to_string();
     let mut lang = None;
@@ -94,12 +100,9 @@ fn strip_prefixes(name: &str) -> (String, Option<String>) {
             break;
         }
         let code = s[..up].to_lowercase();
-        if PLATFORMS.contains(&code.as_str()) {
-            // Platform names are stripped but never read as a language
-        } else if is_language(&code) {
+        // Platforms and unknown codes (SE, NRC, ALB...) are stripped but never read as a language
+        if !PLATFORMS.contains(&code.as_str()) && is_language(&code) {
             lang.get_or_insert(code);
-        } else {
-            break;
         }
         s = body.to_string();
     }
@@ -114,8 +117,8 @@ fn ends_with_ci(s: &str, pattern: &str) -> bool {
     })
 }
 
-/// Strips trailing language, subtitle and multi-subtitle markers. Returns the rest and the
-/// rightmost language code met, lowercased.
+/// Strips trailing language, subtitle, multi-subtitle and multi-audio markers. Returns the rest
+/// and the language code met, lowercased (`multi` only when no language code is there).
 fn strip_suffixes(name: &str) -> (String, Option<String>) {
     let mut s = name.to_string();
     let mut lang = None;
@@ -140,15 +143,24 @@ fn strip_suffixes(name: &str) -> (String, Option<String>) {
         let run = &s[s.len() - run_len..];
         let marker = run.to_lowercase();
         let is_sub = SUBTITLE_MARKERS.contains(&marker.as_str());
-        if !is_sub && !is_language(&marker) {
+        let is_multi = marker == MULTI;
+        if !is_sub && !is_multi && !is_language(&marker) {
             break;
         }
         let sep_ok = match before.chars().last() {
+            // "in" / "it" in lowercase ("Bridgerton-it", "Dune_it") or in capitals right after
+            // a parenthesized year ("Zero Day (2025)-IT"), never "Break-In" or "Kill-It"
+            Some('_' | '-' | '.') if AMBIGUOUS_LANGUAGES.contains(&marker.as_str()) => {
+                run.chars().all(|c| c.is_ascii_lowercase())
+                    || (run.chars().all(|c| c.is_ascii_uppercase())
+                        && before.trim_end_matches(['-', '_', '.', ' ']).ends_with(')'))
+            }
             Some('_' | '-' | '.') => true,
-            // A bare space is only a separator for subtitle markers or, in capitals, right
-            // after a parenthesized year ("Ted Lasso (2020) DE")
+            // A bare space is only a separator for subtitle and multi markers or, in capitals,
+            // right after a parenthesized year ("Ted Lasso (2020) DE")
             Some(c) if c.is_whitespace() => {
                 is_sub
+                    || is_multi
                     || (before.trim_end().ends_with(')')
                         && run.chars().all(|c| c.is_ascii_uppercase()))
             }
@@ -157,7 +169,9 @@ fn strip_suffixes(name: &str) -> (String, Option<String>) {
         if !sep_ok {
             break;
         }
-        if !is_sub {
+        if is_multi {
+            lang.get_or_insert(marker);
+        } else if !is_sub {
             lang = Some(marker);
         }
         s.truncate(before.len());
@@ -195,7 +209,8 @@ pub fn clean_title(name: &str) -> String {
     if title.is_empty() {
         return name.trim().to_string();
     }
-    parenthesize_year(&title)
+    // "Dune ( 2021)" -> "Dune (2021)"
+    parenthesize_year(&title.replace("( ", "(").replace(" )", ")"))
 }
 
 /// Whole-word match (the next letter must not continue the word) in a lowercase name
@@ -227,7 +242,9 @@ fn is_multi_category(category: &str) -> bool {
 
 pub fn lang_label(name: &str, category: Option<&str>) -> String {
     let lower = name.to_lowercase();
-    let code = category.and_then(country_code);
+    let code = category
+        .and_then(country_code)
+        .filter(|c| !NOT_LANGUAGES.contains(&c.as_str()));
 
     if lower.contains("vostfr") || contains_bounded(&lower, "vost") {
         return "VOSTFR".to_string();
@@ -325,6 +342,52 @@ mod tests {
         assert_eq!(lang_label("Mad Max", None), "?");
         assert_eq!(lang_label("Subway", None), "?");
         assert_eq!(lang_label("Vostok", None), "?");
+        // hyphenated English words are not language suffixes
+        for name in ["Break-In", "Check-In", "Lock-In", "Drive-In", "Plug-In", "Kill-It"] {
+            assert_eq!(lang_label(name, None), "?", "{name}");
+        }
+        assert_eq!(lang_label("Dune_it", None), "IT");
+        assert_eq!(lang_label("Dune.-in", None), "IN");
+        // real Italian series forms keep their label
+        assert_eq!(lang_label("Bridgerton-it", None), "IT");
+        assert_eq!(lang_label("Zero Day (2025)-IT", None), "IT");
+        assert_eq!(lang_label("Nobody Wants This (2024) IT", None), "IT");
+    }
+
+    #[test]
+    fn lang_label_unknown_prefixes_are_not_languages() {
+        for name in ["SE - Dune", "NRC - Dune", "ALB - Dune", "IR - Dune"] {
+            assert_eq!(lang_label(name, None), "?", "{name}");
+        }
+        assert_eq!(lang_label("NRC - IT - Dune", None), "IT");
+    }
+
+    #[test]
+    fn lang_label_ignores_non_language_categories() {
+        for code in ["4K", "UHD", "HD", "FHD", "VIP", "3D", "PPV", "EX"] {
+            let category = format!("|{code}| ✪ X");
+            assert_eq!(lang_label("Dune", Some(&category)), "?", "{category}");
+            assert_eq!(lang_label("Dune_sub", Some(&category)), "VOST", "{category}");
+        }
+        assert_eq!(lang_label("Dune", Some("|4K| ✪ UHD 3840P")), "?");
+        assert_eq!(lang_label("Dune_fr", Some("|4K| ✪ UHD 3840P")), "VF");
+    }
+
+    #[test]
+    fn lang_label_bare_multi() {
+        for name in [
+            "Chilling Adventures of Sabrina (2018) multi",
+            "All of Us Are Dead (2022) -MULTI",
+            "Say Nothing (2024)-Multi",
+            "Narcos: Mexico (2018)_multi",
+            "FR - Verity - 2026 MULTI",
+        ] {
+            assert_eq!(lang_label(name, None), "MULTI", "{name}");
+        }
+        assert!(!satisfies("VO", "MULTI"));
+        assert!(!satisfies("VF", "MULTI"));
+        assert_eq!(lang_label("Ted Lasso (2020) Multi-sub", None), "MULTI-ST");
+        assert_eq!(lang_label("The Terminal List MULTI-fr", None), "VF");
     }
 
     #[test]
@@ -360,6 +423,28 @@ mod tests {
             ("IT -uhd 65 (ᵁᴴᴰ)", "65"),
             ("Dune: Part Two", "Dune: Part Two"),
             ("FR - ", "FR -"),
+            ("SE - Dune", "Dune"),
+            ("NRC - Dune", "Dune"),
+            ("ALB - Dune", "Dune"),
+            ("IR - Dune", "Dune"),
+            ("Break-In", "Break-In"),
+            ("Check-In", "Check-In"),
+            ("Lock-In", "Lock-In"),
+            ("Drive-In", "Drive-In"),
+            ("Plug-In", "Plug-In"),
+            ("Kill-It", "Kill-It"),
+            ("Dune_it", "Dune"),
+            ("Bridgerton-it", "Bridgerton"),
+            ("Zero Day (2025)-IT", "Zero Day (2025)"),
+            ("Chilling Adventures of Sabrina (2018) multi", "Chilling Adventures of Sabrina (2018)"),
+            ("All of Us Are Dead (2022) -MULTI", "All of Us Are Dead (2022)"),
+            ("Say Nothing (2024)-Multi", "Say Nothing (2024)"),
+            ("Titans_multi", "Titans"),
+            ("FR - Verity - 2026 MULTI", "Verity (2026)"),
+            ("The Terminal List MULTI-fr", "The Terminal List"),
+            ("Ted Lasso (2020) Multi-sub", "Ted Lasso (2020)"),
+            ("Dune ( 2021)", "Dune (2021)"),
+            ("FR -4K A Quiet Place Part II ( 2021)", "A Quiet Place Part II (2021)"),
         ];
         for (name, expected) in cases {
             assert_eq!(clean_title(name), expected, "{name}");
