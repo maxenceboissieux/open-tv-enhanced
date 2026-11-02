@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { MediaType, SortType, ViewType } from "@/api/types";
-import { buildFilters, type BrowseRoute } from "./filters";
+import { buildFilters, type BrowseRoute, type FilterContext } from "./filters";
 
-const ctx = { enabledSourceIds: [1, 2], sort: SortType.Provider, useKeywords: false };
+const ctx: FilterContext = { enabledSourceIds: [1, 2], sort: SortType.Provider, useKeywords: false };
 const f = (route: BrowseRoute, c = ctx) => buildFilters(route, c);
 
 describe("buildFilters", () => {
@@ -20,6 +20,20 @@ describe("buildFilters", () => {
     expect(f({ kind: "myList" }, c).country).toBeNull();
     expect(f({ kind: "search", query: "x" }, c).country).toBeNull();
     expect(f({ kind: "category", groupId: 3 }, c).country).toBeNull();
+  });
+
+  it("groups versions on movies, series and vod categories only", () => {
+    const g = (r: BrowseRoute) => f(r).group_versions;
+    expect(g({ kind: "movies" })).toBe(true);
+    expect(g({ kind: "series" })).toBe(true);
+    expect(g({ kind: "category", types: [1, 2] })).toBe(true);
+    expect(g({ kind: "series", view: "categories" })).toBe(false);
+    expect(g({ kind: "live" })).toBe(false);
+    expect(g({ kind: "search" })).toBe(false);
+    expect(g({ kind: "myList" })).toBe(false);
+    expect(g({ kind: "category", types: [0] })).toBe(false);
+    expect(f({ kind: "movies" }).preferred_version).toBeNull();
+    expect(f({ kind: "movies" }, { ...ctx, preferredVersion: "VO" }).preferred_version).toBe("VO");
   });
 
   it("categories view", () => {

@@ -56,6 +56,7 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
   const queryClient = useQueryClient();
   const enabledSourceIds = useAppStore(useShallow((s) => s.enabledSourceIds()));
   const defaultSort = useAppStore((s) => s.settings?.default_sort);
+  const preferredVersion = useAppStore((s) => s.settings?.preferred_version ?? null);
   // Text filter, sort and keywords live in the URL so going back (from a series, a category…)
   // restores them with the history entry
   const sortParam = Number(sp.get("sort") ?? NaN);
@@ -107,9 +108,9 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
   };
 
   const filters = useMemo(
-    () => buildFilters(route, { enabledSourceIds, sort, useKeywords, country }),
+    () => buildFilters(route, { enabledSourceIds, sort, useKeywords, country, preferredVersion }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kind, tab, view, sp.get("types"), sp.get("q"), params.groupId, params.sourceId, params.seriesId, params.seasonId, localQuery, enabledSourceIds, sort, useKeywords, country],
+    [kind, tab, view, sp.get("types"), sp.get("q"), params.groupId, params.sourceId, params.seriesId, params.seasonId, localQuery, enabledSourceIds, sort, useKeywords, country, preferredVersion],
   );
 
   const required: (keyof BrowseRoute)[] =

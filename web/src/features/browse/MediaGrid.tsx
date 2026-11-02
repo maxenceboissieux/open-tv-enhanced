@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowUp, Inbox, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowUp, Inbox, Loader2, MoreHorizontal } from "lucide-react";
 import { MediaType, ViewType, type Channel } from "@/api/types";
 import { MediaCard } from "@/components/media/MediaCard";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ChannelActionMenu } from "@/features/actions/ChannelActionMenu";
 import { useGridNavigation } from "@/hooks/use-grid-navigation";
 import { useActivateChannel } from "./use-activate-channel";
@@ -23,6 +25,40 @@ interface MediaGridProps {
   isNextPageError: boolean;
   onRetry: () => void;
   emptyMessage: string;
+  /** Click on a grouped card (several versions). Without it, every card behaves as usual. */
+  onOpenVersions?: (channel: Channel) => void;
+  onHideAllVersions?: (channel: Channel) => void;
+}
+
+/** Single-entry menu of a grouped card, replacing the per-channel actions. */
+function GroupedActionMenu({ channel, onHideAll, children }: { channel: Channel; onHideAll: () => void; children: (menu: React.ReactNode) => React.ReactNode }) {
+  const label = "Masquer toutes les versions";
+  const menu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Actions pour ${channel.title ?? channel.name}`}
+          className="flex size-7 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
+        >
+          <MoreHorizontal className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={onHideAll}>{label}</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div className="relative">{children(menu)}</div>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <ContextMenuItem onSelect={onHideAll}>{label}</ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
 }
 
 export function MediaGrid({
@@ -37,6 +73,8 @@ export function MediaGrid({
   isNextPageError,
   onRetry,
   emptyMessage,
+  onOpenVersions,
+  onHideAllVersions,
 }: MediaGridProps) {
   const { activate, loadingId } = useActivateChannel(route);
   const [showTop, setShowTop] = useState(false);
@@ -117,9 +155,15 @@ export function MediaGrid({
             ))
           : unique.map((c) => (
               <div key={`${c.media_type}-${c.id}`} className="relative">
-                <ChannelActionMenu channel={c} view={viewType}>
-                  {(menu) => <MediaCard channel={c} menu={menu} onActivate={() => void activate(c)} />}
-                </ChannelActionMenu>
+                {onOpenVersions && (c.versions ?? 0) > 1 ? (
+                  <GroupedActionMenu channel={c} onHideAll={() => onHideAllVersions?.(c)}>
+                    {(menu) => <MediaCard channel={c} menu={menu} onActivate={() => onOpenVersions(c)} />}
+                  </GroupedActionMenu>
+                ) : (
+                  <ChannelActionMenu channel={c} view={viewType}>
+                    {(menu) => <MediaCard channel={c} menu={menu} onActivate={() => void activate(c)} />}
+                  </ChannelActionMenu>
+                )}
                 {loadingId != null && loadingId === c.id && (
                   <div className="absolute inset-0 z-30 flex items-center justify-center rounded-lg bg-black/60">
                     <Loader2 className="size-6 animate-spin" aria-label="Chargement des épisodes" />

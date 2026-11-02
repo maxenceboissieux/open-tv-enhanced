@@ -66,6 +66,13 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("BrowsePage", () => {
+  it("sends grouped filters on the series page", async () => {
+    useAppStore.setState({ settings: { preferred_version: "VO" } as never });
+    renderAt("/series");
+    await screen.findByRole("button", { name: "Ma Série" });
+    expect(calls("search")[0][1]).toMatchObject({ filters: expect.objectContaining({ group_versions: true, preferred_version: "VO" }) });
+  });
+
   it("fetches episodes only once per series", async () => {
     renderAt("/series");
     const card = await screen.findByRole("button", { name: "Ma Série" });

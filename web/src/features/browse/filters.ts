@@ -30,6 +30,8 @@ export interface FilterContext {
   useKeywords: boolean;
   /** Country picked on the live/movies/series page */
   country?: string | null;
+  /** Preferred language of grouped versions ("VF" | "VO") */
+  preferredVersion?: string | null;
 }
 
 export const ALL_TYPES: MediaType[] = [MediaType.Livestream, MediaType.Movie, MediaType.Serie];
@@ -39,6 +41,10 @@ const TAB_VIEW: Record<MyListTab, ViewType> = {
   history: ViewType.History,
   hidden: ViewType.Hidden,
 };
+
+function isVodOnly(types: MediaType[] | undefined): boolean {
+  return !!types && types.length > 0 && types.every((t) => t === MediaType.Movie || t === MediaType.Serie);
+}
 
 export function buildFilters(route: BrowseRoute, ctx: FilterContext): Omit<Filters, "page"> {
   const base: Omit<Filters, "page"> = {
@@ -52,6 +58,8 @@ export function buildFilters(route: BrowseRoute, ctx: FilterContext): Omit<Filte
     sort: ctx.sort,
     season: null,
     country: null,
+    group_versions: false,
+    preferred_version: ctx.preferredVersion ?? null,
   };
   switch (route.kind) {
     case "live":
@@ -63,6 +71,7 @@ export function buildFilters(route: BrowseRoute, ctx: FilterContext): Omit<Filte
         media_types: [type],
         view_type: route.view === "categories" ? ViewType.Categories : ViewType.All,
         country: ctx.country ?? null,
+        group_versions: route.kind !== "live" && route.view !== "categories",
       };
     }
     case "myList":
@@ -79,6 +88,7 @@ export function buildFilters(route: BrowseRoute, ctx: FilterContext): Omit<Filte
         media_types: route.types ?? ALL_TYPES,
         view_type: ViewType.All,
         group_id: route.groupId ?? null,
+        group_versions: isVodOnly(route.types),
       };
     case "series-seasons":
       return {
