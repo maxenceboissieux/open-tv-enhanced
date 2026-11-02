@@ -30,7 +30,12 @@ export function useStartup() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<unknown | null>(null);
 
+  // Only the latest run may set state or navigate; bumped on every run and on unmount.
+  const runId = useRef(0);
+
   const run = useCallback(() => {
+    const id = ++runId.current;
+    const isCurrent = () => runId.current === id;
     setError(null);
     (async () => {
       try {
@@ -38,10 +43,12 @@ export function useStartup() {
           const store = useAppStore.getState();
           await store.loadSettings();
           await store.loadSources();
+          if (!useAppStore.getState().settings) throw new Error("Réglages introuvables");
         } catch (e) {
-          setError(e ?? new Error("Échec du démarrage"));
+          if (isCurrent()) setError(e ?? new Error("Échec du démarrage"));
           return;
         }
+        if (!isCurrent()) return;
         const { sources, settings } = useAppStore.getState();
         if (sources.size === 0) {
           navigate("/setup");
@@ -88,6 +95,7 @@ export function useStartup() {
             });
         }
 
+        if (!isCurrent()) return;
         if (locationRef.current.pathname === "/") {
           const target = routeForDefaultView(settings.default_view);
           if (target !== "/") navigate(target, { replace: true });
@@ -96,10 +104,10 @@ export function useStartup() {
 
         const version = await getVersion();
         useAppStore.setState({ appVersion: version });
-        if (version !== localStorage.getItem(LAST_SEEN_VERSION_KEY)) setShowWhatsNew(true);
+        if (isCurrent() && version !== localStorage.getItem(LAST_SEEN_VERSION_KEY)) setShowWhatsNew(true);
       } catch (e) {
         const { loaded, settings } = useAppStore.getState();
-        if (loaded && settings && useAppStore.getState().sources.size > 0) setReady(true);
+        if (isCurrent() && loaded && settings && useAppStore.getState().sources.size > 0) setReady(true);
         reportError(e, "Échec du démarrage");
       }
     })();
@@ -107,7 +115,12 @@ export function useStartup() {
   }, []);
 
   // run once per shell mount
-  useEffect(run, [run]);
+  useEffect(() => {
+    run();
+    return () => {
+      runId.current++;
+    };
+  }, [run]);
 
   return { ready, error, retry: run, showWhatsNew, closeWhatsNew: () => setShowWhatsNew(false) };
 }

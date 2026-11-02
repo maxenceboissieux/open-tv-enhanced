@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { StrictMode } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listen } from "@tauri-apps/api/event";
@@ -255,5 +256,52 @@ describe("startup failure", () => {
     fireEvent.click(screen.getByRole("button", { name: "Réessayer" }));
     expect(await screen.findByTestId("top-nav")).toBeInTheDocument();
     expect(screen.queryByText("Impossible de charger l'application")).not.toBeInTheDocument();
+  });
+});
+
+describe("startup run guard", () => {
+  it("shows an error screen when settings resolve to null", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case "get_settings": return null;
+        case "get_sources": return [source];
+        case "is_container": return false;
+        default: return undefined;
+      }
+    });
+    mount();
+    expect(await screen.findByText("Impossible de charger l'application")).toBeInTheDocument();
+    expect(screen.getByText("Réglages introuvables")).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Chargement" })).not.toBeInTheDocument();
+  });
+
+  it("ignores a stale failed run that finishes after a successful one", async () => {
+    let rejectFirst!: () => void;
+    const firstGate = new Promise<void>((_, rej) => (rejectFirst = () => rej(new Error("late failure"))));
+    firstGate.catch(() => {});
+    let settingsCalls = 0;
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      switch (cmd) {
+        case "get_settings":
+          if (++settingsCalls === 1) await firstGate;
+          return baseSettings;
+        case "get_sources": return [source];
+        case "is_container": return false;
+        default: return undefined;
+      }
+    });
+    const router = createMemoryRouter(routes, { initialEntries: ["/"] });
+    render(
+      <StrictMode>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </StrictMode>,
+    );
+    expect(await screen.findByTestId("top-nav")).toBeInTheDocument();
+    rejectFirst();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("Impossible de charger l'application")).not.toBeInTheDocument();
+    expect(screen.getByTestId("top-nav")).toBeInTheDocument();
   });
 });
