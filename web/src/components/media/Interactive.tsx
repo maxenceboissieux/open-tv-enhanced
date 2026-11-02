@@ -50,6 +50,7 @@ export function Interactive({ onActivate, menu, focused, label, className, child
 }
 
 export function ProgressBar({ progress, className }: { progress: number; className?: string }) {
+  if (!Number.isFinite(progress)) return null;
   const pct = Math.round(Math.min(1, Math.max(0, progress)) * 100);
   return (
     <div

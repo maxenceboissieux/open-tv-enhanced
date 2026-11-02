@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "@/components/ui/carousel";
 
 interface MediaRowProps {
@@ -16,9 +17,9 @@ export function MediaRow({ title, subtitle, seeAllHref, children }: MediaRowProp
         <h3 className="text-base font-bold">{title}</h3>
         {subtitle && <span className="text-xs text-zinc-500">{subtitle}</span>}
         {seeAllHref && (
-          <a href={seeAllHref} className="ml-auto text-xs text-zinc-500 hover:text-white">
+          <Link to={seeAllHref} className="ml-auto text-xs text-zinc-500 hover:text-white">
             Tout voir ›
-          </a>
+          </Link>
         )}
       </div>
       <Carousel opts={{ dragFree: true, align: "start" }} className="-my-2">
