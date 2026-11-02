@@ -656,6 +656,9 @@ mod tests {
             idx.find("FR: RMC SPORT 1 HEVC").as_deref(),
             Some("https://i.imgur.com/NsFTG7u.png")
         );
+        assert_eq!(idx.find("##### FRANCE #####"), None);
+        assert_eq!(idx.find("CANAL+ CINEMA").as_deref(), Some("https://i.imgur.com/fvPoNEa.jpeg"));
+        assert_eq!(idx.find("M6 Music"), None);
     }
 
     #[test]
