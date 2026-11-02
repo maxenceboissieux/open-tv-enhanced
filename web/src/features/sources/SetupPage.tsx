@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { open as openFile } from "@tauri-apps/plugin-dialog";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -34,10 +34,11 @@ const SUBMIT_LABEL: Record<Mode, string> = {
 
 export function SetupPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const hasSources = useAppStore((s) => s.sources.size > 0);
   const [mode, setMode] = useState<Mode>("xtream");
   const [name, setName] = useState("");
-  const [nameTaken, setNameTaken] = useState(false);
+  const [nameCheck, setNameCheck] = useState<{ name: string; status: "ok" | "taken" | "error" } | null>(null);
   const [url, setUrl] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -50,16 +51,19 @@ export function SetupPage() {
   const trimmedName = name.trim();
 
   useEffect(() => {
-    setNameTaken(false);
     if (!trimmedName) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       api
         .sourceNameExists(trimmedName)
         .then((exists) => {
-          if (!cancelled) setNameTaken(exists);
+          if (!cancelled) setNameCheck({ name: trimmedName, status: exists ? "taken" : "ok" });
         })
-        .catch(() => undefined);
+        .catch((err) => {
+          if (cancelled) return;
+          setNameCheck({ name: trimmedName, status: "error" });
+          reportError(err, "Impossible de vérifier le nom");
+        });
     }, 300);
     return () => {
       cancelled = true;
@@ -67,7 +71,12 @@ export function SetupPage() {
     };
   }, [trimmedName]);
 
+  // "checking" until the check for the current name has come back.
+  const nameStatus = !trimmedName ? "empty" : nameCheck?.name === trimmedName ? nameCheck.status : "checking";
+  const nameTaken = nameStatus === "taken";
+
   function buildSource(type: SourceType, extra: Partial<Source> = {}): Source {
+    const withAgent = type === SourceType.Xtream || type === SourceType.M3ULink;
     return {
       name: trimmedName,
       url: null,
@@ -76,7 +85,7 @@ export function SetupPage() {
       source_type: type,
       use_tvg_id: null,
       enabled: true,
-      user_agent: userAgent.trim() || null,
+      user_agent: withAgent ? userAgent.trim() || null : null,
       max_streams: null,
       stream_user_agent: null,
       ...extra,
@@ -119,16 +128,16 @@ export function SetupPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy || !trimmedName || nameTaken) return;
-    setBusy(true);
+    if (busy || nameStatus !== "ok") return;
     try {
-      if (mode === "xtream") await addXtream();
-      else if (mode === "link")
-        await api.addM3uLink(buildSource(SourceType.M3ULink, { url: url.trim(), use_tvg_id: useTvgId }));
-      else if (mode === "custom") await api.addCustomSource(trimmedName);
-      else if (!(await addFile())) {
-        setBusy(false);
-        return;
+      if (mode === "file") {
+        if (!(await addFile())) return;
+      } else {
+        setBusy(true);
+        if (mode === "xtream") await addXtream();
+        else if (mode === "link")
+          await api.addM3uLink(buildSource(SourceType.M3ULink, { url: url.trim(), use_tvg_id: useTvgId }));
+        else await api.addCustomSource(trimmedName);
       }
       await finish();
     } catch (err) {
@@ -138,7 +147,7 @@ export function SetupPage() {
   }
 
   async function importPlaylist() {
-    setBusy(true);
+    if (importDisabled) return;
     try {
       const file = await openFile({
         multiple: false,
@@ -147,10 +156,8 @@ export function SetupPage() {
         title: "Sélectionner un fichier d'export Fred TV (.otvp)",
         filters: [{ name: "extension", extensions: ["otvp"] }],
       });
-      if (!file) {
-        setBusy(false);
-        return;
-      }
+      if (!file) return;
+      setBusy(true);
       await api.importFile(file, undefined, trimmedName || undefined);
       await finish();
     } catch (err) {
@@ -160,16 +167,22 @@ export function SetupPage() {
   }
 
   async function finish() {
-    await useAppStore.getState().loadSources();
-    toast.success(trimmedName ? `« ${trimmedName} » ajoutée` : "Source ajoutée");
+    try {
+      await useAppStore.getState().loadSources();
+      toast.success(trimmedName ? `« ${trimmedName} » ajoutée` : "Source ajoutée");
+    } catch (err) {
+      reportError(err, "Source ajoutée, mais impossible de rafraîchir la liste");
+    }
     navigate("/");
   }
 
   function cancel() {
-    navigate(-1);
+    if (location.key !== "default") navigate(-1);
+    else navigate("/");
   }
 
-  const submitDisabled = busy || !trimmedName || nameTaken;
+  const submitDisabled = busy || nameStatus !== "ok";
+  const importDisabled = busy || (nameStatus !== "empty" && nameStatus !== "ok");
   const showUserAgent = mode === "xtream" || mode === "link";
   const showTvgId = mode === "link" || mode === "file";
 
@@ -204,6 +217,9 @@ export function SetupPage() {
                 onChange={(e) => setName(e.target.value)}
               />
               {nameTaken && <p className="text-sm text-destructive">Ce nom est déjà utilisé</p>}
+              {nameStatus === "error" && (
+                <p className="text-sm text-destructive">Impossible de vérifier le nom</p>
+              )}
             </div>
 
             <TabsContent value="xtream" className="space-y-3">
@@ -281,7 +297,7 @@ export function SetupPage() {
                   type="button"
                   variant="outline"
                   className="mr-auto"
-                  disabled={busy}
+                  disabled={importDisabled}
                   onClick={() => void importPlaylist()}
                 >
                   Importer une playlist (.otvp)
