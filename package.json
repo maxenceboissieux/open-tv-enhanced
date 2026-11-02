@@ -1,6 +1,6 @@
 {
   "name": "open-tv",
-  "version": "1.9.1",
+  "version": "2.0.0",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
