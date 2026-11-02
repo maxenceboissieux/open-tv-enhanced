@@ -9,9 +9,11 @@ const QUALITY_TOKENS: &[&str] = &[
 ];
 const PRIORITY_COUNTRIES: &[&str] = &["FR", "BE", "CH", "LU", "MC", "CA"];
 const FUZZY_THRESHOLD: f64 = 0.88;
+/// Posting lists longer than this are ignored for fuzzy candidates (unless nothing else is left).
+const MAX_POSTING: usize = 500;
 
 fn is_decorative(c: char) -> bool {
-    matches!(c as u32, 0x1D00..=0x1DBF | 0x2070..=0x209F | 0x02B0..=0x02FF)
+    matches!(c as u32, 0x1D00..=0x1DBF | 0x2070..=0x209F | 0x02B0..=0x02FF | 0x0300..=0x036F)
 }
 
 fn strip_diacritic(c: char) -> char {
@@ -108,6 +110,7 @@ pub struct IptvLogo {
 
 struct Entry {
     name: String,
+    len: usize,
     channel: usize,
 }
 
@@ -178,7 +181,7 @@ impl LogoIndex {
                         v.push(ei);
                     }
                 }
-                entries.push(Entry { name, channel: ci });
+                entries.push(Entry { len: name.chars().count(), name, channel: ci });
             }
         }
         LogoIndex { channels: infos, entries, exact, tokens }
@@ -192,16 +195,33 @@ impl LogoIndex {
         if let Some(hits) = self.exact.get(&q) {
             return self.pick(hits.iter().map(|&e| (e, 1.0)));
         }
+        let mut lists: Vec<&Vec<usize>> = q
+            .split(' ')
+            .filter(|t| t.chars().count() >= 2)
+            .filter_map(|t| self.tokens.get(t))
+            .collect();
+        lists.sort_by_key(|l| l.len());
+        let rare = lists.iter().take_while(|l| l.len() <= MAX_POSTING).count();
+        let used: Vec<&[usize]> = if rare > 0 {
+            lists[..rare].iter().map(|l| l.as_slice()).collect()
+        } else {
+            lists.first().map(|l| &l[..MAX_POSTING.min(l.len())]).into_iter().collect()
+        };
+        let qlen = q.chars().count();
         let mut seen = HashSet::new();
         let mut scored = Vec::new();
-        for t in q.split(' ').filter(|t| t.chars().count() >= 2) {
-            for &e in self.tokens.get(t).into_iter().flatten() {
-                if seen.insert(e) {
-                    let score = strsim::jaro_winkler(&q, &self.entries[e].name);
-                    if score >= FUZZY_THRESHOLD {
-                        scored.push((e, score));
-                    }
-                }
+        for &e in used.into_iter().flatten() {
+            let Entry { name, len: nlen, .. } = &self.entries[e];
+            let nlen = *nlen;
+            if qlen.abs_diff(nlen) > 4.max(qlen.max(nlen) * 2 / 5) {
+                continue;
+            }
+            if !seen.insert(e) {
+                continue;
+            }
+            let score = strsim::jaro_winkler(&q, name);
+            if score >= FUZZY_THRESHOLD {
+                scored.push((e, score));
             }
         }
         self.pick(scored.into_iter())
@@ -311,16 +331,68 @@ mod tests {
     }
 
     #[test]
-    fn lookups_stay_fast_on_large_index() {
-        let channels: Vec<_> = (0..5000)
-            .map(|i| ch(&format!("c{i}"), &format!("Chaine{i} Sport{}", i % 50), "FR", None))
+    fn lookups_stay_fast_with_frequent_tokens() {
+        let channels: Vec<_> = (0..12_000)
+            .map(|i| ch(&format!("c{i}"), &format!("Tv Zone{} Show{}", i, i % 97), "FR", None))
             .collect();
-        let logos: Vec<_> = (0..5000).map(|i| logo(&format!("c{i}"), None, "u")).collect();
+        let logos: Vec<_> = (0..12_000).map(|i| logo(&format!("c{i}"), None, "u")).collect();
         let idx = LogoIndex::build(channels, logos);
         let start = Instant::now();
         for i in 0..10_000 {
-            let _ = idx.find(&format!("VIP: Chaine{} Sport{} HD", i % 7000, i % 50));
+            let _ = idx.find(&format!("VIP: TV Zone{} Shows{} HD", i, i % 97));
+            let _ = idx.find("TV");
         }
         assert!(start.elapsed().as_secs_f64() < 2.0, "took {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn strips_combining_marks_and_fr_tag() {
+        assert_eq!(normalize_name("Cafe\u{301} [FR] Tele\u{300}"), "cafe tele");
+        assert_eq!(normalize_name("[fr] TF1"), "tf1");
+    }
+
+    #[test]
+    fn fuzzy_prefers_priority_country() {
+        let idx = LogoIndex::build(
+            vec![ch("a.de", "Eurosport Max", "DE", None), ch("a.fr", "Eurosport Max", "FR", None)],
+            vec![logo("a.de", None, "u/de"), logo("a.fr", None, "u/fr")],
+        );
+        assert_eq!(idx.find("Eurosport Maxx").as_deref(), Some("u/fr"));
+    }
+
+    #[test]
+    fn skips_unusable_logos() {
+        let mut unused = logo("a", None, "u/unused");
+        unused.in_use = false;
+        let mut jpeg = logo("a", None, "u/jpeg");
+        jpeg.format = Some("JPEG".into());
+        jpeg.width = Some(9999.0);
+        let idx = LogoIndex::build(
+            vec![ch("a", "Alpha", "FR", None), ch("b", "Beta", "FR", None)],
+            vec![unused, jpeg, logo("b", None, "u/b")],
+        );
+        assert_eq!(idx.find("Alpha"), None);
+        assert_eq!(idx.find("Beta").as_deref(), Some("u/b"));
+    }
+
+    #[test]
+    #[ignore]
+    fn real_iptv_org_data() {
+        let (Ok(c), Ok(l)) = (std::fs::read("/tmp/ch.json"), std::fs::read("/tmp/logos.json")) else {
+            eprintln!("skipped: /tmp/ch.json or /tmp/logos.json missing");
+            return;
+        };
+        let idx = LogoIndex::build(
+            serde_json::from_slice(&c).unwrap(),
+            serde_json::from_slice(&l).unwrap(),
+        );
+        assert_eq!(
+            idx.find("VIP: CANAL+ FOOT ᴿᴬᵂ").as_deref(),
+            Some("https://upload.wikimedia.org/wikipedia/commons/e/eb/Canal%2BFoot.png")
+        );
+        assert_eq!(
+            idx.find("FR: RMC SPORT 1 HEVC").as_deref(),
+            Some("https://i.imgur.com/NsFTG7u.png")
+        );
     }
 }
