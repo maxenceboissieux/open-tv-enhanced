@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -63,7 +63,15 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
   const queryClient = useQueryClient();
   const enabledSourceIds = useAppStore(useShallow((s) => s.enabledSourceIds()));
   const defaultSort = useAppStore((s) => s.settings?.default_sort);
-  const [sort, setSort] = useState<SortType>((defaultSort ?? 0) as SortType);
+  const [sort, setSortState] = useState<SortType>((defaultSort ?? 0) as SortType);
+  const sortTouched = useRef(false);
+  const setSort = (s: SortType) => {
+    sortTouched.current = true;
+    setSortState(s);
+  };
+  useEffect(() => {
+    if (!sortTouched.current) setSortState((defaultSort ?? 0) as SortType);
+  }, [defaultSort]);
   const [useKeywords, setUseKeywords] = useState(false);
   const [localQuery, setLocalQuery] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
@@ -91,12 +99,31 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
     [kind, tab, view, sp.get("types"), sp.get("q"), params.groupId, params.sourceId, params.seriesId, params.seasonId, localQuery, enabledSourceIds, sort, useKeywords],
   );
 
-  const search = useSearch(filters);
+  const required: (keyof BrowseRoute)[] =
+    kind === "category"
+      ? ["groupId"]
+      : kind === "series-seasons"
+        ? ["sourceId", "seriesId"]
+        : kind === "season"
+          ? ["sourceId", "seriesId", "seasonId"]
+          : [];
+  const invalidParams = required.some((k) => !Number.isFinite(route[k] as number));
+
+  const search = useSearch(filters, !invalidParams);
+  const { error, errorUpdatedAt, isError, isFetchNextPageError } = search;
+  useEffect(() => {
+    if (error) reportError(error, "Impossible de charger la liste");
+  }, [error, errorUpdatedAt]);
   const items = useMemo(() => search.data?.pages.flat() ?? [], [search.data]);
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = search;
+  const { hasNextPage, isFetchingNextPage, fetchNextPage, refetch } = search;
   const loadMore = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const retry = useCallback(() => {
+    if (isFetchNextPageError) void fetchNextPage();
+    else void refetch();
+  }, [isFetchNextPageError, fetchNextPage, refetch]);
 
   const setParam = (key: string, value: string | null, replace = true) =>
     setSp(
@@ -153,6 +180,7 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
         kind={kind}
         filters={filters}
         count={items.length}
+        hasNextPage={hasNextPage}
         query={localQuery}
         onQueryChange={setLocalQuery}
         sort={sort}
@@ -164,6 +192,9 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
         types={types}
         onTypesChange={(t) => setParam("types", t.join(","))}
       />
+      {invalidParams ? (
+        <p className="py-24 text-center text-zinc-500">Introuvable</p>
+      ) : (
       <MediaGrid
         route={route}
         viewType={filters.view_type as ViewType}
@@ -172,8 +203,12 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
         hasNextPage={hasNextPage}
         isFetchingNextPage={isFetchingNextPage}
         onLoadMore={loadMore}
+        isError={isError}
+        isNextPageError={isFetchNextPageError}
+        onRetry={retry}
         emptyMessage={emptyMessage}
       />
+      )}
       <AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
         <AlertDialogContent>
           <AlertDialogHeader>

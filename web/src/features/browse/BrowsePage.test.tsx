@@ -1,12 +1,15 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MediaType, type Channel } from "@/api/types";
+import { reportError } from "@/lib/errors";
 import { useAppStore } from "@/store/app-store";
 import { BrowsePage } from "./BrowsePage";
-import { resetEpisodesFetched } from "./MediaGrid";
+import { MediaGrid, resetEpisodesFetched } from "./MediaGrid";
+
+vi.mock("@/lib/errors", () => ({ reportError: vi.fn() }));
 
 const serie: Channel = {
   id: 10,
@@ -33,7 +36,9 @@ function renderAt(path: string) {
         <Where />
         <Routes>
           <Route path="/series" element={<BrowsePage kind="series" />} />
-          <Route path="/browse/series/:sourceId/:seriesId" element={<Link to="/series">seasons</Link>} />
+          <Route path="/browse/series/:sourceId/:seriesId" element={<><BrowsePage kind="series-seasons" /><Link to="/series">seasons</Link></>} />
+          <Route path="/browse/category/:groupId" element={<BrowsePage kind="category" />} />
+          <Route path="/browse/x/:sourceId/:seriesId" element={<Link to="/series">seasons</Link>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -43,6 +48,7 @@ function renderAt(path: string) {
 const calls = (cmd: string) => vi.mocked(invoke).mock.calls.filter((c) => c[0] === cmd);
 
 beforeEach(() => {
+  vi.mocked(reportError).mockReset();
   resetEpisodesFetched();
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === "search" ? [serie] : undefined));
@@ -80,5 +86,124 @@ describe("BrowsePage", () => {
     });
     const withQuery = calls("search").filter((c) => (c[1] as never as { filters: { query: string } }).filters.query === "tf1");
     expect(withQuery).toHaveLength(1);
+  });
+
+  it("still navigates when get_episodes fails, without caching", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "get_episodes") throw new Error("boom");
+      return cmd === "search" ? [serie] : undefined;
+    });
+    renderAt("/series");
+    fireEvent.click(await screen.findByRole("button", { name: "Ma Série" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/browse/series/1/123"));
+    expect(reportError).toHaveBeenCalled();
+    fireEvent.click(await screen.findByText("seasons"));
+    fireEvent.click(await screen.findByRole("button", { name: "Ma Série" }));
+    await waitFor(() => expect(calls("get_episodes")).toHaveLength(2));
+  });
+
+  it("ignores re-activation while episodes are being fetched", async () => {
+    let release!: () => void;
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      cmd === "get_episodes"
+        ? new Promise<void>((r) => (release = r))
+        : Promise.resolve(cmd === "search" ? [serie] : undefined),
+    );
+    renderAt("/series");
+    const card = await screen.findByRole("button", { name: "Ma Série" });
+    fireEvent.click(card);
+    fireEvent.click(card);
+    expect(calls("get_episodes")).toHaveLength(1);
+    await act(async () => release());
+  });
+
+  it("reports an error and does not navigate for a non numeric series url", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === "search" ? [{ ...serie, url: "abc" }] : undefined));
+    renderAt("/series");
+    fireEvent.click(await screen.findByRole("button", { name: "Ma Série" }));
+    await waitFor(() => expect(reportError).toHaveBeenCalled());
+    expect(screen.getByTestId("where")).toHaveTextContent("/series");
+    expect(calls("get_episodes")).toHaveLength(0);
+  });
+
+  it("shows an error state with retry when search fails", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "search") throw new Error("down");
+      return undefined;
+    });
+    renderAt("/series");
+    expect(await screen.findByRole("button", { name: "Réessayer" })).toBeInTheDocument();
+    expect(screen.queryByText("Aucun résultat")).toBeNull();
+    expect(reportError).toHaveBeenCalled();
+    const before = calls("search").length;
+    fireEvent.click(screen.getByRole("button", { name: "Réessayer" }));
+    await waitFor(() => expect(calls("search").length).toBeGreaterThan(before));
+  });
+
+  it("hides bulk actions on the series seasons route", async () => {
+    renderAt("/browse/series/1/123");
+    await screen.findByRole("button", { name: "Ma Série" });
+    expect(screen.queryByText("Actions groupées")).toBeNull();
+  });
+
+  it("shows bulk actions elsewhere with the new wording", async () => {
+    renderAt("/series");
+    await screen.findByRole("button", { name: "Ma Série" });
+    expect(screen.getByText("Actions groupées")).toBeInTheDocument();
+  });
+
+  it("renders Introuvable for invalid route params", () => {
+    renderAt("/browse/category/abc");
+    expect(screen.getByText("Introuvable")).toBeInTheDocument();
+    expect(calls("search")).toHaveLength(0);
+  });
+});
+
+describe("MediaGrid infinite scroll", () => {
+  const original = globalThis.IntersectionObserver;
+  afterEach(() => {
+    globalThis.IntersectionObserver = original;
+  });
+  const renderGrid = (isNextPageError: boolean, onLoadMore: () => void) => {
+    globalThis.IntersectionObserver = class {
+      constructor(private cb: (e: { isIntersecting: boolean }[]) => void) {}
+      observe() {
+        this.cb([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    } as never;
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <MediaGrid
+            route={{ kind: "series" }}
+            viewType={0}
+            items={[serie]}
+            isLoading={false}
+            hasNextPage
+            isFetchingNextPage={false}
+            onLoadMore={onLoadMore}
+            isError
+            isNextPageError={isNextPageError}
+            onRetry={() => {}}
+            emptyMessage="x"
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+
+  it("does not auto-load while the next page is in error", () => {
+    const onLoadMore = vi.fn();
+    renderGrid(true, onLoadMore);
+    expect(onLoadMore).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Réessayer" })).toBeInTheDocument();
+  });
+
+  it("auto-loads otherwise", () => {
+    const onLoadMore = vi.fn();
+    renderGrid(false, onLoadMore);
+    expect(onLoadMore).toHaveBeenCalled();
   });
 });

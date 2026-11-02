@@ -25,6 +25,7 @@ interface BrowseToolbarProps {
   kind: BrowseKind;
   filters: Omit<Filters, "page">;
   count: number;
+  hasNextPage: boolean;
   query: string;
   onQueryChange: (q: string) => void;
   sort: SortType;
@@ -108,7 +109,9 @@ export function BrowseToolbar(p: BrowseToolbarProps) {
         </div>
       )}
       <div className="ml-auto">
-        <BulkActions filters={p.filters} count={p.count} />
+        {p.kind !== "series-seasons" && (
+          <BulkActions filters={p.filters} count={p.count} hasNextPage={p.hasNextPage} />
+        )}
       </div>
     </div>
   );

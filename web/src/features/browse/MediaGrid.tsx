@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Inbox, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowUp, Inbox, Loader2 } from "lucide-react";
 import { useNavigate } from "react-router";
 import { api } from "@/api/commands";
 import { MediaType, ViewType, type Channel } from "@/api/types";
@@ -31,6 +31,9 @@ interface MediaGridProps {
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   onLoadMore: () => void;
+  isError: boolean;
+  isNextPageError: boolean;
+  onRetry: () => void;
   emptyMessage: string;
 }
 
@@ -42,6 +45,9 @@ export function MediaGrid({
   hasNextPage,
   isFetchingNextPage,
   onLoadMore,
+  isError,
+  isNextPageError,
+  onRetry,
   emptyMessage,
 }: MediaGridProps) {
   const navigate = useNavigate();
@@ -49,6 +55,7 @@ export function MediaGrid({
   const [loadingId, setLoadingId] = useState<number | null>(null);
   const [showTop, setShowTop] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
+  const inFlight = useRef(new Set<number>());
 
   useEffect(() => {
     const onScroll = () => setShowTop(window.scrollY > 300);
@@ -58,7 +65,7 @@ export function MediaGrid({
 
   useEffect(() => {
     const el = sentinel.current;
-    if (!el || !hasNextPage || isFetchingNextPage) return;
+    if (!el || !hasNextPage || isFetchingNextPage || isNextPageError) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) onLoadMore();
@@ -67,7 +74,7 @@ export function MediaGrid({
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, onLoadMore, items.length]);
+  }, [hasNextPage, isFetchingNextPage, isNextPageError, onLoadMore, items.length]);
 
   const types = (route.types ?? DEFAULT_TYPES[route.kind] ?? ALL_TYPES).join(",");
   const q = (name: string) => `?name=${encodeURIComponent(name)}`;
@@ -79,19 +86,27 @@ export function MediaGrid({
         return;
       case MediaType.Serie: {
         const id = channel.id as number;
+        const seriesId = Number(channel.url);
+        if (channel.url == null || channel.url === "" || !Number.isFinite(seriesId)) {
+          reportError(`Identifiant de série invalide : ${channel.url}`, "Impossible d'ouvrir la série");
+          return;
+        }
+        if (inFlight.current.has(id)) return;
         if (!episodesFetched.has(id)) {
+          inFlight.current.add(id);
           setLoadingId(id);
           try {
             await api.getEpisodes(channel);
             episodesFetched.add(id);
           } catch (e) {
-            reportError(e, "Impossible de charger la série");
-            return;
+            // Parity with Angular: still navigate so stored seasons stay reachable.
+            reportError(e, "Impossible de charger les épisodes");
           } finally {
+            inFlight.current.delete(id);
             setLoadingId(null);
           }
         }
-        navigate(`/browse/series/${channel.source_id}/${Number(channel.url)}${q(channel.name)}`);
+        navigate(`/browse/series/${channel.source_id}/${seriesId}${q(channel.name)}`);
         return;
       }
       case MediaType.Season:
@@ -105,6 +120,18 @@ export function MediaGrid({
   const compact = items.some((c) => c.media_type === MediaType.Movie || c.media_type === MediaType.Serie || c.media_type === MediaType.Season);
   const min = compact || (isLoading && route.kind !== "live") ? 150 : 220;
   const gridStyle = { gridTemplateColumns: `repeat(auto-fill, minmax(${min}px, 1fr))` };
+
+  if (isError && items.length === 0) {
+    return (
+      <div role="alert" className="flex flex-col items-center gap-3 py-24 text-zinc-400">
+        <AlertTriangle className="size-12" />
+        <p>Impossible de charger la liste.</p>
+        <Button variant="outline" onClick={onRetry}>
+          Réessayer
+        </Button>
+      </div>
+    );
+  }
 
   if (!isLoading && items.length === 0) {
     return (
@@ -136,6 +163,13 @@ export function MediaGrid({
             ))}
       </div>
       <div ref={sentinel} aria-hidden className="h-8" />
+      {isNextPageError && !isFetchingNextPage && (
+        <div className="flex justify-center py-4">
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            Réessayer
+          </Button>
+        </div>
+      )}
       {isFetchingNextPage && (
         <div className="flex justify-center py-4">
           <Loader2 className="size-5 animate-spin text-zinc-500" />

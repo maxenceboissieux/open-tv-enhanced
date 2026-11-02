@@ -38,9 +38,10 @@ export function availableBulkActions(view: ViewType): BulkAction[] {
 interface BulkActionsProps {
   filters: Omit<Filters, "page">;
   count: number;
+  hasNextPage: boolean;
 }
 
-export function BulkActions({ filters, count }: BulkActionsProps) {
+export function BulkActions({ filters, count, hasNextPage }: BulkActionsProps) {
   const queryClient = useQueryClient();
   const [pending, setPending] = useState<BulkAction | null>(null);
   const actions = availableBulkActions(filters.view_type);
@@ -82,7 +83,10 @@ export function BulkActions({ filters, count }: BulkActionsProps) {
           <AlertDialogHeader>
             <AlertDialogTitle>{pending != null ? LABELS[pending] : ""} ?</AlertDialogTitle>
             <AlertDialogDescription>
-              Cette action s'applique aux {count} éléments affichés.
+              Cette action s'applique à tous les éléments correspondant au filtre actuel{" "}
+              {hasNextPage
+                ? `(${count} affichés pour l'instant, d'autres pages peuvent exister).`
+                : `(${count} éléments).`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
