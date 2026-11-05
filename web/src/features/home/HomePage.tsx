@@ -6,6 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import { api } from "@/api/commands";
 import { MediaType, SortType, ViewType, type Channel, type Filters } from "@/api/types";
 import { Hero } from "@/components/media/Hero";
+import { Billboard } from "@/features/browse/Billboard";
 import { LandscapeCard } from "@/components/media/LandscapeCard";
 import { LiveTile } from "@/components/media/LiveTile";
 import { MediaRow } from "@/components/media/MediaRow";
@@ -38,11 +39,11 @@ const NAMES = Object.keys(QUERIES) as QueryName[];
 const EMPTY: Channel[] = [];
 
 /** Filters of a trending row: grouped versions, like the movies/series grid */
-function trendingFilters(sourceIds: number[], type: MediaType, country: string | null, preferred: string | null): Filters {
+function trendingFilters(sourceIds: number[], type: MediaType | MediaType[], country: string | null, preferred: string | null): Filters {
   return {
     query: null,
     source_ids: sourceIds,
-    media_types: [type],
+    media_types: Array.isArray(type) ? type : [type],
     view_type: ViewType.All,
     page: 1,
     series_id: null,
@@ -76,6 +77,8 @@ export function HomePage() {
     () => ({
       movies: trendingFilters(sourceIds, MediaType.Movie, defaultCountry, preferred),
       series: trendingFilters(sourceIds, MediaType.Serie, defaultCountry, preferred),
+      // Billboard: movies and series together
+      both: trendingFilters(sourceIds, [MediaType.Movie, MediaType.Serie], defaultCountry, preferred),
     }),
     [sourceIds, defaultCountry, preferred],
   );
@@ -88,6 +91,15 @@ export function HomePage() {
   });
   const trendingMovies = useQuery(trendOptions(trendFilters.movies)).data ?? null;
   const trendingSeries = useQuery(trendOptions(trendFilters.series)).data ?? null;
+  const billboard =
+    useQuery({
+      // Not under "home": its items are not channel lists the card patches could touch
+      queryKey: ["featured", "home", trendFilters.both],
+      queryFn: () => api.featured(trendFilters.both),
+      enabled: hasTmdbKey && sourceIds.length > 0,
+      staleTime: 30 * 60 * 1000,
+      refetchOnWindowFocus: false,
+    }).data ?? [];
   const { activate } = useActivateChannel();
 
   const results = useQueries({
@@ -130,7 +142,7 @@ export function HomePage() {
   const nowPlaying = useNowPlaying(liveRow, new Set(xtreamIds));
 
   // Without a hero the content would sit under the fixed, transparent nav: ask TopNav for an opaque background.
-  const hasHero = featured != null;
+  const hasHero = featured != null || billboard.length > 0;
   useEffect(() => {
     if (hasHero) return;
     document.body.dataset.navSolid = "";
@@ -143,6 +155,7 @@ export function HomePage() {
     try {
       await (c.favorite ? api.unfavorite(c.id as number) : api.favorite(c.id as number));
       patchCachedChannel(queryClient, c, c.favorite ? "unfavorite" : "favorite");
+      await queryClient.invalidateQueries({ queryKey: ["featured"] });
     } catch (e) {
       reportError(e);
     }
@@ -150,7 +163,14 @@ export function HomePage() {
 
   return (
     <div className="pb-12">
-      {featured ? (
+      {billboard.length > 0 ? (
+        <Billboard
+          mixed
+          items={billboard}
+          onPlay={(c) => ((c.versions ?? 0) > 1 ? setPicker({ card: c, filters: trendFilters.both, open: true }) : void activate(c))}
+          onToggleList={(c) => void toggleList(c)}
+        />
+      ) : featured ? (
         <div className="-mt-16 [&>section]:h-[60vh] [&>section]:min-h-[420px]">
           <Hero channel={featured} onPlay={() => void activate(featured)} onToggleList={() => void toggleList(featured)} />
         </div>

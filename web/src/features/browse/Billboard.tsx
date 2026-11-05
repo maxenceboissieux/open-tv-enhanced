@@ -19,6 +19,8 @@ interface BillboardProps {
   items: Featured[];
   onPlay: (channel: Channel) => void;
   onToggleList: (channel: Channel) => void;
+  /** Movies and series together (home page): the rank is not "of the films" */
+  mixed?: boolean;
 }
 
 function Facts({ item }: { item: Featured }) {
@@ -61,7 +63,7 @@ function Facts({ item }: { item: Featured }) {
 }
 
 /** Large rotating banner of the week's top trending titles, at the top of Films and Séries. */
-export function Billboard({ items, onPlay, onToggleList }: BillboardProps) {
+export function Billboard({ items, onPlay, onToggleList, mixed = false }: BillboardProps) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const actions = useRef<HTMLDivElement>(null);
@@ -134,7 +136,7 @@ export function Billboard({ items, onPlay, onToggleList }: BillboardProps) {
                 <span className="text-[7px] tracking-[.06em]">TOP</span>
                 <span className="text-[13px] tracking-[-.02em]">10</span>
               </span>
-              N°{item.rank} des {kind} cette semaine
+              {mixed ? `N°${item.rank} cette semaine` : `N°${item.rank} des ${kind} cette semaine`}
             </span>
           </div>
 

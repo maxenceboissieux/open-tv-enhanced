@@ -221,24 +221,41 @@ pub struct Featured {
     pub genres: Vec<String>,
 }
 
-/// The week's top trending titles found in the catalogue, with TMDB details; None without a key
+/// The week's top trending titles found in the catalogue, with TMDB details; None without a key.
+/// With movies and series together, the two trending lists merge by TMDB popularity (their ids
+/// are matched apart: a movie and a series may share a number)
 pub async fn featured(filters: Filters, limit: usize) -> Result<Option<Vec<Featured>>> {
     let Some(key) = api_key()? else {
         return Ok(None);
     };
-    let media = filters
+    let medias: Vec<u8> = filters
         .media_types
-        .as_ref()
-        .and_then(|t| t.first().copied())
-        .context("no media type")?;
-    let results = trending_results(&key, media).await?;
-    let ids: Vec<i64> = results.iter().filter_map(|r| r["id"].as_i64()).collect();
-    let channels = sql::search_ranked(filters, &ids, limit)?;
-    let genres = genre_names(&key, media).await.unwrap_or_default();
-    let mut list = Vec::with_capacity(channels.len());
-    for (i, channel) in channels.into_iter().enumerate() {
-        let Some(id) = channel.tmdb else { continue };
-        let Some(item) = results.iter().find(|r| r["id"].as_i64() == Some(id)) else { continue };
+        .clone()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|m| *m == media_type::MOVIE || *m == media_type::SERIE)
+        .collect();
+    if medias.is_empty() {
+        bail!("no media type");
+    }
+    let mut found: Vec<(f64, u8, Channel, Value)> = Vec::new();
+    for &media in &medias {
+        let results = trending_results(&key, media).await?;
+        let ids: Vec<i64> = results.iter().filter_map(|r| r["id"].as_i64()).collect();
+        let only = Filters { media_types: Some(vec![media]), ..filters.clone() };
+        for channel in sql::search_ranked(only, &ids, limit)? {
+            let Some(item) = results.iter().find(|r| r["id"].as_i64() == channel.tmdb) else { continue };
+            found.push((item["popularity"].as_f64().unwrap_or(0.0), media, channel, item.clone()));
+        }
+    }
+    if medias.len() > 1 {
+        found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    }
+    found.truncate(limit);
+    let mut list = Vec::with_capacity(found.len());
+    for (i, (_, media, channel, item)) in found.into_iter().enumerate() {
+        let id = channel.tmdb.unwrap_or_default();
+        let genres = genre_names(&key, media).await.unwrap_or_default();
         let text = |field: &str| item[field].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
         list.push(Featured {
             rank: i + 1,
@@ -340,10 +357,10 @@ mod real_data {
     #[ignore]
     fn real_featured() {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        for media in [media_type::MOVIE, media_type::SERIE] {
+        for medias in [vec![media_type::MOVIE], vec![media_type::SERIE], vec![media_type::MOVIE, media_type::SERIE]] {
             let filters = Filters {
                 source_ids: vec![1],
-                media_types: Some(vec![media]),
+                media_types: Some(medias),
                 page: 1,
                 country: Some("FR".into()),
                 ..Default::default()

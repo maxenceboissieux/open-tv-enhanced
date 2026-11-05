@@ -106,6 +106,24 @@ describe("HomePage", () => {
     expect(trendArgs.every((f) => f.country === "FR" && f.group_versions)).toBe(true);
   });
 
+  it("shows the movies and series billboard in place of the hero once a TMDB key is set", async () => {
+    useAppStore.setState({ settings: { tmdb_api_key: "k" } as never });
+    let featuredTypes: number[] | null | undefined;
+    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "featured") {
+        featuredTypes = (args as { filters: Filters }).filters.media_types;
+        return [
+          { channel: { ...live, id: 50, name: "Verity", title: "Verity", media_type: MediaType.Movie }, rank: 1, backdrop: null, logo: null, overview: null, rating: null, year: null, genres: [] },
+        ];
+      }
+      return cmd === "search" || cmd === "trending" ? [] : undefined;
+    });
+    renderHome();
+    expect(await screen.findByRole("heading", { name: "Verity" })).toBeInTheDocument();
+    expect(screen.getByText("N°1 cette semaine")).toBeInTheDocument();
+    expect(featuredTypes).toEqual([MediaType.Movie, MediaType.Serie]);
+  });
+
   it("falls back to live history for the live row", async () => {
     mockSearch((f) => (f.view_type === ViewType.History ? [live] : []));
     renderHome();
