@@ -49,10 +49,10 @@ describe("placeholderFor", () => {
 
 describe("episodeTitle", () => {
   it("keeps the episode code and its own title", () => {
-    expect(episodeTitle("Bass X Machina (2026) FR - S01E01 - Until Then…I'm Bass Reeves")).toBe("S01E01 · Until Then…I'm Bass Reeves");
-    expect(episodeTitle("La Comtesse de Monte-Cristo (2026) - S01E02 - Episode 2")).toBe("S01E02");
-    expect(episodeTitle("Show s2e5: Pilot")).toBe("S02E05 · Pilot");
-    expect(episodeTitle("Show - S01E07")).toBe("S01E07");
+    expect(episodeTitle("Bass X Machina (2026) FR - S01E01 - Until Then…I'm Bass Reeves")).toBe("Épisode 1 · Until Then…I'm Bass Reeves");
+    expect(episodeTitle("La Comtesse de Monte-Cristo (2026) - S01E02 - Episode 2")).toBe("Épisode 2");
+    expect(episodeTitle("Show s2e5: Pilot")).toBe("Épisode 5 · Pilot");
+    expect(episodeTitle("Show - S01E07")).toBe("Épisode 7");
     expect(episodeTitle("|FR| Show 3")).toBe("Show 3");
   });
 });

@@ -39,13 +39,14 @@ const GENERIC_EPISODE_RE = /^(?:[ée]pisode|ep\.?)\s*\d+$/i;
 
 /**
  * Episode card title within its season: the series name the provider repeats is dropped,
- * "Bass X Machina (2026) FR - S01E01 - Until Then" -> "S01E01 · Until Then"; a generic
- * "Episode 3" leaves the code alone. Names without an SxxEyy code are only cleaned.
+ * "Bass X Machina (2026) FR - S01E01 - Until Then" -> "Épisode 1 · Until Then"; a generic
+ * "Episode 3" gives "Épisode 3". Names without an SxxEyy code are only cleaned.
  */
 export function episodeTitle(name: string): string {
   const match = EPISODE_RE.exec(name);
   if (!match) return cleanDisplayName(name);
-  const code = `S${match[1].padStart(2, "0")}E${match[2].padStart(2, "0")}`;
+  // The season is the page's: the episode number is enough
+  const code = `Épisode ${Number(match[2])}`;
   const rest = name
     .slice(match.index + match[0].length)
     .replace(/^[\s\-–—:|.·]+/, "")
