@@ -45,8 +45,8 @@ export function MediaRow({ title, subtitle, seeAllHref, children }: MediaRowProp
             </CarouselItem>
           ))}
         </CarouselContent>
-        <CarouselPrevious className="left-1 opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100" />
-        <CarouselNext className="right-1 opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100" />
+        <CarouselPrevious className="left-1 opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 disabled:invisible" />
+        <CarouselNext className="right-1 opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 disabled:invisible" />
       </Carousel>
     </section>
   );
