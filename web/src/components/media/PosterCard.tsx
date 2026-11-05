@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import type { Channel } from "@/api/types";
-import { cleanDisplayName } from "@/lib/display";
+import { MediaType, type Channel } from "@/api/types";
+import { cleanDisplayName, episodeTitle } from "@/lib/display";
 import { useCardImages } from "@/features/versions/use-tmdb-poster";
 import { useAppStore } from "@/store/app-store";
 import { MediaImage } from "./MediaImage";
@@ -15,12 +15,18 @@ interface PosterCardProps {
 
 export function PosterCard({ channel, onActivate, menu, focused }: PosterCardProps) {
   // Grouped rows carry `versions` and a clean title; other lists keep the raw name
-  const title = channel.versions != null ? (channel.title ?? cleanDisplayName(channel.name)) : cleanDisplayName(channel.name);
+  // Episodes are listed within their season: the series name they repeat is dropped
+  const episode = channel.media_type === MediaType.Movie && channel.season_id != null;
+  const title = episode
+    ? episodeTitle(channel.name)
+    : channel.versions != null
+      ? (channel.title ?? cleanDisplayName(channel.name))
+      : cleanDisplayName(channel.name);
   const preferred = useAppStore((s) => s.settings?.preferred_version);
   const versions = channel.versions ?? 0;
   const images = useCardImages(channel);
   return (
-    <Interactive onActivate={onActivate} menu={menu} focused={focused} label={title} className="w-[160px] shrink-0">
+    <Interactive onActivate={onActivate} menu={menu} focused={focused} label={episode ? cleanDisplayName(channel.name) : title} className="w-[160px] shrink-0">
       <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-zinc-900">
         <MediaImage sources={images} name={channel.name} className="text-3xl" />
         {versions > 1 && (

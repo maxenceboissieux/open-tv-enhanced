@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanDisplayName, placeholderFor } from "./display";
+import { cleanDisplayName, episodeTitle, placeholderFor } from "./display";
 
 describe("cleanDisplayName", () => {
   it("strips country prefixes", () => {
@@ -44,5 +44,15 @@ describe("placeholderFor", () => {
     expect(placeholderFor("x").gradient).toMatch(
       /^linear-gradient\(135deg, hsl\(\d+ 60% 35%\), hsl\(\d+ 70% 20%\)\)$/,
     );
+  });
+});
+
+describe("episodeTitle", () => {
+  it("keeps the episode code and its own title", () => {
+    expect(episodeTitle("Bass X Machina (2026) FR - S01E01 - Until Then…I'm Bass Reeves")).toBe("S01E01 · Until Then…I'm Bass Reeves");
+    expect(episodeTitle("La Comtesse de Monte-Cristo (2026) - S01E02 - Episode 2")).toBe("S01E02");
+    expect(episodeTitle("Show s2e5: Pilot")).toBe("S02E05 · Pilot");
+    expect(episodeTitle("Show - S01E07")).toBe("S01E07");
+    expect(episodeTitle("|FR| Show 3")).toBe("Show 3");
   });
 });

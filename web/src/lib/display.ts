@@ -32,3 +32,24 @@ export function placeholderFor(name: string): { initials: string; gradient: stri
     gradient: `linear-gradient(135deg, hsl(${h} 60% 35%), hsl(${(h + 40) % 360} 70% 20%))`,
   };
 }
+
+const EPISODE_RE = /S(\d{1,3})\s*E(\d{1,4})/i;
+// "Episode 3", "Épisode 03", "Ep. 3": the provider had no title for it
+const GENERIC_EPISODE_RE = /^(?:[ée]pisode|ep\.?)\s*\d+$/i;
+
+/**
+ * Episode card title within its season: the series name the provider repeats is dropped,
+ * "Bass X Machina (2026) FR - S01E01 - Until Then" -> "S01E01 · Until Then"; a generic
+ * "Episode 3" leaves the code alone. Names without an SxxEyy code are only cleaned.
+ */
+export function episodeTitle(name: string): string {
+  const match = EPISODE_RE.exec(name);
+  if (!match) return cleanDisplayName(name);
+  const code = `S${match[1].padStart(2, "0")}E${match[2].padStart(2, "0")}`;
+  const rest = name
+    .slice(match.index + match[0].length)
+    .replace(/^[\s\-–—:|.·]+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return rest && !GENERIC_EPISODE_RE.test(rest) ? `${code} · ${rest}` : code;
+}
