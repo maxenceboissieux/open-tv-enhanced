@@ -550,12 +550,45 @@ fn search_on(conn: &rusqlite::Connection, filters: Filters) -> Result<Vec<Channe
     sql_query += "\nLIMIT ?, ?";
     params.push(Box::new(offset));
     params.push(Box::new(PAGE_SIZE));
-    let channels: Vec<Channel> = conn
+    let mut channels: Vec<Channel> = conn
         .prepare(&sql_query)?
         .query_map(params_from_iter(params), row_to_channel)?
         .filter_map(Result::ok)
         .collect();
+    fill_episode_images(conn, &mut channels)?;
     Ok(channels)
+}
+
+/// Episodes without a picture take their season's, else their series' poster
+fn fill_episode_images(conn: &rusqlite::Connection, channels: &mut [Channel]) -> Result<()> {
+    let mut stmt = conn.prepare_cached(
+        r#"
+        SELECT COALESCE(NULLIF(TRIM(s.image), ''), (
+          SELECT image FROM channels
+          WHERE media_type = ? AND source_id = s.source_id AND url = CAST(s.series_id AS TEXT)
+          AND image IS NOT NULL AND TRIM(image) != ''
+          LIMIT 1
+        ))
+        FROM seasons s WHERE s.id = ?"#,
+    )?;
+    let mut cache: HashMap<i64, Option<String>> = HashMap::new();
+    for c in channels.iter_mut() {
+        let missing = c.image.as_deref().is_none_or(|i| i.trim().is_empty());
+        let Some(season) = c.season_id.filter(|_| missing && c.media_type == media_type::MOVIE) else {
+            continue;
+        };
+        if !cache.contains_key(&season) {
+            let found = stmt
+                .query_row(params![media_type::SERIE, season], |r| r.get::<_, Option<String>>(0))
+                .optional()?
+                .flatten();
+            cache.insert(season, found);
+        }
+        if let Some(image) = &cache[&season] {
+            c.image = Some(image.clone());
+        }
+    }
+    Ok(())
 }
 
 /// Catalogue titles among `ranked` (TMDB ids, best first), one card per title in that order
@@ -2488,6 +2521,38 @@ mod tests {
         rows.iter()
             .find(|c| c.name.starts_with(name))
             .unwrap_or_else(|| panic!("{name} missing"))
+    }
+
+    #[test]
+    fn episodes_without_image_use_the_season_then_the_series() {
+        let conn = mem_db();
+        conn.execute_batch(
+            "INSERT INTO sources (id, name, source_type) VALUES (1, 's', 1);
+            INSERT INTO seasons (id, name, season_number, series_id, source_id, image)
+              VALUES (30, 'Season 1', 1, 77, 1, 'season.jpg'), (31, 'Season 2', 2, 77, 1, '');
+            INSERT INTO channels (name, url, image, media_type, source_id) VALUES ('Show', '77', 'show.jpg', 2, 1);
+            INSERT INTO channels (name, url, image, media_type, source_id, series_id, season_id, episode_num, hidden, favorite) VALUES
+              ('E1', 'u1', NULL, 1, 1, 77, 30, 1, 0, 0),
+              ('E2', 'u2', 'own.jpg', 1, 1, 77, 30, 2, 0, 0),
+              ('E3', 'u3', '', 1, 1, 77, 31, 1, 0, 0);",
+        )
+        .unwrap();
+        let rows = search_on(
+            &conn,
+            Filters {
+                source_ids: vec![1],
+                media_types: Some(vec![media_type::MOVIE]),
+                series_id: Some(77),
+                page: 1,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let images: Vec<_> = rows.iter().map(|c| (c.name.as_str(), c.image.as_deref())).collect();
+        assert_eq!(
+            images,
+            vec![("E1", Some("season.jpg")), ("E2", Some("own.jpg")), ("E3", Some("show.jpg"))]
+        );
     }
 
     #[test]
