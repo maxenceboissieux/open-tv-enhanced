@@ -94,6 +94,8 @@ export interface Settings {
   zoom: number | null;
   default_sort: number | null;
   preferred_version: string | null;
+  /** TMDB v3 key or v4 read token, for missing posters */
+  tmdb_api_key?: string | null;
   enable_hwdec: boolean | null;
   always_ask_save: boolean | null;
   enable_gpu: boolean | null;

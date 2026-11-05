@@ -34,6 +34,7 @@ pub mod share;
 pub mod sort_type;
 pub mod source_type;
 pub mod sql;
+pub mod tmdb;
 pub mod types;
 pub mod utils;
 pub mod versions;
@@ -75,6 +76,7 @@ pub fn run() {
             get_episodes,
             get_versions,
             get_version_info,
+            resolve_poster,
             hide_channels,
             favorite_channel,
             unfavorite_channel,
@@ -303,6 +305,11 @@ async fn get_version_info(channel: Channel) -> Result<types::VersionInfo, String
     xtream::get_version_info(channel)
         .await
         .map_err(map_err_frontend)
+}
+
+#[tauri::command(async)]
+async fn resolve_poster(channel_id: i64) -> Result<Option<String>, String> {
+    tmdb::resolve_poster(channel_id).await.map_err(map_err_frontend)
 }
 
 #[tauri::command(async)]

@@ -119,6 +119,8 @@ pub struct Settings {
     pub default_sort: Option<u8>,
     #[serde(default)]
     pub preferred_version: Option<String>,
+    #[serde(default)]
+    pub tmdb_api_key: Option<String>,
     pub enable_hwdec: Option<bool>,
     pub always_ask_save: Option<bool>,
     pub enable_gpu: Option<bool>,

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Channel } from "@/api/types";
 import { cleanDisplayName } from "@/lib/display";
-import { channelImages } from "@/lib/channel-image";
+import { useCardImages } from "@/features/versions/use-tmdb-poster";
 import { useAppStore } from "@/store/app-store";
 import { MediaImage } from "./MediaImage";
 import { Interactive } from "./Interactive";
@@ -18,10 +18,11 @@ export function PosterCard({ channel, onActivate, menu, focused }: PosterCardPro
   const title = channel.versions != null ? (channel.title ?? cleanDisplayName(channel.name)) : cleanDisplayName(channel.name);
   const preferred = useAppStore((s) => s.settings?.preferred_version);
   const versions = channel.versions ?? 0;
+  const images = useCardImages(channel);
   return (
     <Interactive onActivate={onActivate} menu={menu} focused={focused} label={title} className="w-[160px] shrink-0">
       <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-zinc-900">
-        <MediaImage sources={channelImages(channel)} name={channel.name} className="text-3xl" />
+        <MediaImage sources={images} name={channel.name} className="text-3xl" />
         {versions > 1 && (
           <span className="absolute top-1.5 left-1.5 z-[5] flex items-center gap-1 rounded border border-white/20 bg-black/70 px-1.5 py-0.5 text-[10px] leading-none font-bold">
             {channel.has_preferred && preferred && <i aria-hidden className="size-1.5 rounded-full bg-brand-to" />}

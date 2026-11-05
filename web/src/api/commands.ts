@@ -21,6 +21,7 @@ export const api = {
   getVersions: (filters: Filters, tmdb: number) =>
     invoke<Channel[]>("get_versions", { filters, tmdb }),
   getVersionInfo: (channel: Channel) => invoke<VersionInfo>("get_version_info", { channel }),
+  resolvePoster: (channelId: number) => invoke<string | null>("resolve_poster", { channelId }),
   bulkUpdate: (filters: Filters, action: BulkAction) =>
     invoke<void>("bulk_update", { filters, action }),
   getCountries: (sourceIds: number[], mediaTypes: number[]) =>

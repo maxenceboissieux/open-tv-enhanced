@@ -42,7 +42,7 @@ const PREFERRED_VERSION_OPTIONS = [
 
 const BLANK: Settings = {
   recording_path: null, mpv_params: null, use_stream_caching: null, default_view: null, volume: null,
-  refresh_on_start: null, restream_port: null, enable_tray_icon: null, zoom: null, default_sort: null, preferred_version: null,
+  refresh_on_start: null, restream_port: null, enable_tray_icon: null, zoom: null, default_sort: null, preferred_version: null, tmdb_api_key: null,
   enable_hwdec: null, always_ask_save: null, enable_gpu: null,
 };
 
@@ -285,6 +285,18 @@ export function SettingsPage() {
             </SelectContent>
           </Select>
         </Row>
+        <div className="grid gap-1.5">
+          <Label htmlFor="tmdb">Clé TMDB (affiches manquantes)</Label>
+          <Input
+            disabled={off}
+            id="tmdb"
+            type="password"
+            autoComplete="off"
+            placeholder="Clé API v3 ou jeton de lecture v4 — themoviedb.org › Réglages › API"
+            value={draft.tmdb_api_key ?? ""}
+            onChange={(e) => update({ tmdb_api_key: e.target.value.trim() || null }, true)}
+          />
+        </div>
         <Row label={`Zoom : ${zoom} %`}>
           <Slider
             disabled={off}

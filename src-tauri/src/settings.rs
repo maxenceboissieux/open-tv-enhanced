@@ -16,6 +16,7 @@ pub const ENABLE_TRAY_ICON: &str = "enableTrayIcon";
 pub const ZOOM: &str = "zoom";
 pub const DEFAULT_SORT: &str = "defaultSort";
 pub const PREFERRED_VERSION: &str = "preferredVersion";
+pub const TMDB_API_KEY: &str = "tmdbApiKey";
 pub const ENABLE_HWDEC: &str = "enableHWDEC";
 pub const ALWAYS_ASK_SAVE: &str = "alwaysAskSave";
 pub const ENABLE_GPU: &str = "enableGPU";
@@ -41,6 +42,7 @@ pub fn get_settings() -> Result<Settings> {
             .get(PREFERRED_VERSION)
             .filter(|s| matches!(s.as_str(), "VF" | "VO"))
             .cloned(),
+        tmdb_api_key: map.get(TMDB_API_KEY).filter(|s| !s.trim().is_empty()).cloned(),
         enable_hwdec: map.get(ENABLE_HWDEC).and_then(|s| s.parse().ok()),
         always_ask_save: map.get(ALWAYS_ASK_SAVE).and_then(|s| s.parse().ok()),
         enable_gpu: map.get(ENABLE_GPU).and_then(|s| s.parse().ok()),
@@ -88,6 +90,7 @@ pub fn update_settings(settings: Settings) -> Result<()> {
     }
     // Always written so that choosing "Aucune" (None) clears the stored value.
     map.insert(PREFERRED_VERSION.to_string(), settings.preferred_version);
+    map.insert(TMDB_API_KEY.to_string(), settings.tmdb_api_key);
     if let Some(hwdec) = settings.enable_hwdec {
         map.insert(ENABLE_HWDEC.to_string(), Some(hwdec.to_string()));
     }
