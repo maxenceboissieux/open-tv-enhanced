@@ -36,6 +36,7 @@ describe("placeholderFor", () => {
   it("computes initials on the cleaned name", () => {
     expect(placeholderFor("|FR| TF1 HD").initials).toBe("TH");
     expect(placeholderFor("M6").initials).toBe("M6");
+    expect(placeholderFor("AZ - Pink.Butterfly-2024").initials).toBe("PB");
     expect(placeholderFor("!!!").initials).toBe("?");
   });
   it("is deterministic and a css gradient", () => {

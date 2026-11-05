@@ -16,7 +16,7 @@ function djb2(s: string): number {
 
 function initialsOf(clean: string): string {
   const words = clean
-    .split(/\s+/)
+    .split(/[\s._]+/)
     .map((w) => Array.from(w.replace(/[^\p{L}\p{N}]/gu, "")))
     .filter((chars) => chars.length > 0);
   if (words.length === 0) return "?";
@@ -27,7 +27,8 @@ function initialsOf(clean: string): string {
 export function placeholderFor(name: string): { initials: string; gradient: string } {
   const h = djb2(name) % 360;
   return {
-    initials: initialsOf(cleanDisplayName(name)),
+    // Bare "AZ - " prefixes are dropped too, or every unposted card reads as its category code
+    initials: initialsOf(cleanDisplayName(name, true)),
     gradient: `linear-gradient(135deg, hsl(${h} 60% 35%), hsl(${(h + 40) % 360} 70% 20%))`,
   };
 }

@@ -24,7 +24,7 @@ export function MediaImage({ src, sources, name, className, fit = "cover" }: Med
     const { initials, gradient } = placeholderFor(name);
     return (
       <div
-        className={cn("flex items-center justify-center font-extrabold text-white/90 select-none", className)}
+        className={cn("flex h-full w-full items-center justify-center font-extrabold text-white/90 select-none", className)}
         style={{ backgroundImage: gradient }}
       >
         {initials}

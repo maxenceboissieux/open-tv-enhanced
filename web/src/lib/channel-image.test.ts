@@ -17,5 +17,7 @@ describe("channelImages", () => {
   });
   it("ignores the logo for non-live channels", () => {
     expect(channelImages(ch(MediaType.Movie, "a", "b"))).toEqual(["b"]);
+    expect(channelImages(ch(MediaType.Movie, "", "https://image.tmdb.org/t/p/w600_and_h900_bestv2"))).toEqual([]);
+    expect(channelImages(ch(MediaType.Movie, "", "https://image.tmdb.org/t/p/w600/x.jpg"))).toEqual(["https://image.tmdb.org/t/p/w600/x.jpg"]);
   });
 });
