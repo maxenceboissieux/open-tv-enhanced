@@ -1951,11 +1951,12 @@ pub fn get_preserve(tx: &Transaction, source_id: i64) -> Result<Vec<ChannelPrese
     let mut channels: Vec<ChannelPreserve> = tx
         .prepare(
             r#"
-              SELECT name, favorite, last_watched, hidden
-              FROM channels
-              WHERE (favorite = 1 OR last_watched IS NOT NULL OR hidden = 1)
-              AND series_id IS NULL
-              AND source_id = ?
+              SELECT c.name, c.favorite, c.last_watched, c.hidden, c.url, g.name AS group_name
+              FROM channels c
+              LEFT JOIN groups g ON g.id = c.group_id
+              WHERE (c.favorite = 1 OR c.last_watched IS NOT NULL OR c.hidden = 1)
+              AND c.series_id IS NULL
+              AND c.source_id = ?
             "#,
         )?
         .query_map(params![source_id], row_to_channel_preserve)?
@@ -1986,6 +1987,8 @@ fn row_to_channel_preserve(row: &Row) -> Result<ChannelPreserve, rusqlite::Error
         last_watched: row.get("last_watched")?,
         hidden: row.get("hidden")?,
         is_group: false,
+        url: row.get("url")?,
+        group: row.get("group_name")?,
     })
 }
 
@@ -1996,6 +1999,8 @@ fn row_to_group_preserve(row: &Row) -> Result<ChannelPreserve, rusqlite::Error> 
         favorite: false,
         last_watched: None,
         is_group: true,
+        url: None,
+        group: None,
     })
 }
 
@@ -2016,21 +2021,49 @@ pub fn restore_preserve(
                 params![item.hidden, item.name, source_id],
             )?;
         } else {
-            tx.execute(
+            // The same stream first; else one channel of that name, in the same category if
+            // possible. Matching every channel of the name would duplicate favorites and history
+            // onto the other categories listing it
+            let same_stream = tx.execute(
                 r#"
                   UPDATE channels
                   SET favorite = ?, last_watched = ?, hidden = ?
                   WHERE name = ?
                   AND source_id = ?
+                  AND url = ?
                 "#,
                 params![
                     item.favorite,
                     item.last_watched,
                     item.hidden,
                     item.name,
-                    source_id
+                    source_id,
+                    item.url
                 ],
             )?;
+            if same_stream == 0 {
+                tx.execute(
+                    r#"
+                      UPDATE channels
+                      SET favorite = ?, last_watched = ?, hidden = ?
+                      WHERE id = (
+                        SELECT c.id FROM channels c
+                        LEFT JOIN groups g ON g.id = c.group_id
+                        WHERE c.name = ? AND c.source_id = ? AND c.series_id IS NULL
+                        ORDER BY (g.name IS ?) DESC, c.id
+                        LIMIT 1
+                      )
+                    "#,
+                    params![
+                        item.favorite,
+                        item.last_watched,
+                        item.hidden,
+                        item.name,
+                        source_id,
+                        item.group
+                    ],
+                )?;
+            }
         }
     }
     Ok(())
@@ -2137,6 +2170,50 @@ pub fn set_logos(tx: &Transaction, rows: &[(i64, String, String)]) -> Result<()>
 mod tests {
     use super::*;
     use rusqlite::Connection;
+
+    #[test]
+    fn restore_keeps_state_on_one_channel_of_a_shared_name() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        create_structure_on(&conn).unwrap();
+        migrations().to_latest(&mut conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO sources (id, name, source_type) VALUES (1, 's', 1);
+            INSERT INTO groups (id, name, source_id) VALUES (1, 'SPORT', 1), (2, 'UHD', 1);",
+        )
+        .unwrap();
+        let load = |conn: &Connection, urls: [&str; 2]| {
+            conn.execute("DELETE FROM channels", []).unwrap();
+            for (group, url) in [(1, urls[0]), (2, urls[1])] {
+                conn.execute(
+                    "INSERT INTO channels (name, url, group_id, source_id, media_type) VALUES ('FOOT', ?, ?, 1, 0)",
+                    params![url, group],
+                )
+                .unwrap();
+            }
+        };
+        let watched = |conn: &Connection| -> Vec<(String, bool)> {
+            conn.prepare("SELECT url, last_watched IS NOT NULL OR COALESCE(favorite, 0) = 1 FROM channels ORDER BY group_id")
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        load(&conn, ["a", "b"]);
+        conn.execute("UPDATE channels SET last_watched = 5, favorite = 1 WHERE url = 'b'", []).unwrap();
+        let refresh = |conn: &mut Connection, urls: [&str; 2]| {
+            let tx = conn.transaction().unwrap();
+            let preserve = get_preserve(&tx, 1).unwrap();
+            load(&tx, urls);
+            restore_preserve(&tx, 1, preserve).unwrap();
+            tx.commit().unwrap();
+        };
+        refresh(&mut conn, ["a", "b"]);
+        assert_eq!(watched(&conn), vec![("a".into(), false), ("b".into(), true)]);
+        // New stream urls: the category decides
+        refresh(&mut conn, ["a2", "b2"]);
+        assert_eq!(watched(&conn), vec![("a2".into(), false), ("b2".into(), true)]);
+    }
 
     #[test]
     fn insert_channel_annotates_vod() {

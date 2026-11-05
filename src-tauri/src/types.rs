@@ -249,4 +249,9 @@ pub struct ChannelPreserve {
     pub hidden: Option<bool>,
     #[serde(default)]
     pub is_group: bool,
+    /// Tells apart channels sharing a name (same channel listed in two categories)
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub group: Option<String>,
 }
