@@ -188,6 +188,21 @@ describe("BrowsePage", () => {
     localStorage.clear();
   });
 
+  it("follows the default country until the page picks its own, an explicit Tous included", async () => {
+    useAppStore.setState({ settings: { default_country: "FR" } as never });
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === "search" ? [serie] : cmd === "get_countries" ? [] : undefined));
+    const country = () => (calls("search").at(-1)![1] as { filters: { country: string | null } }).filters.country;
+    const { unmount } = renderAt("/series");
+    await screen.findByRole("button", { name: "Ma Série" });
+    expect(country()).toBe("FR");
+    unmount();
+    localStorage.setItem("country:series", "*");
+    renderAt("/series");
+    await screen.findByRole("button", { name: "Ma Série" });
+    expect(country()).toBeNull();
+    localStorage.clear();
+  });
+
   it("hides bulk actions on the series seasons route", async () => {
     renderAt("/browse/series/1/123");
     await screen.findByRole("button", { name: "Ma Série" });

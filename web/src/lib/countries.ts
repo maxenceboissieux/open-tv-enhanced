@@ -53,22 +53,43 @@ export function countryOptions(countries: CountryCount[], view: "all" | "categor
     .sort((a, b) => b.n - a.n || a.code.localeCompare(b.code));
 }
 
+const PAGES = ["live", "movies", "series"] as const;
 const key = (page: string) => `country:${page}`;
+// Stored for an explicit "Tous", so the page does not fall back to the default country
+const ALL = "*";
 
-/** Country chosen on a browse page (live, movies, series), kept across launches. */
-export function loadPageCountry(page: string): string | null {
+/** Countries offered as the default before any catalogue is loaded, by name */
+export const DEFAULT_COUNTRY_CHOICES = Object.entries(NAMES)
+  .filter(([code]) => code !== "AUS")
+  .map(([code, name]) => ({ code, label: countryLabel(code), name }))
+  .sort((a, b) => a.name.localeCompare(b.name, "fr"));
+
+/**
+ * Country chosen on a browse page (live, movies, series), kept across launches: `null` for an explicit
+ * "Tous", `undefined` when the page was never set and follows the default country.
+ */
+export function loadPageCountry(page: string): string | null | undefined {
   try {
-    return localStorage.getItem(key(page));
+    const stored = localStorage.getItem(key(page));
+    return stored === ALL ? null : (stored ?? undefined);
   } catch {
-    return null;
+    return undefined;
   }
 }
 
 export function savePageCountry(page: string, code: string | null) {
   try {
-    if (code == null) localStorage.removeItem(key(page));
-    else localStorage.setItem(key(page), code);
+    localStorage.setItem(key(page), code ?? ALL);
   } catch {
     // Storage unavailable: the choice just won't be remembered
+  }
+}
+
+/** A new default country applies to every page again: per-page choices are forgotten. */
+export function resetPageCountries() {
+  try {
+    for (const page of PAGES) localStorage.removeItem(key(page));
+  } catch {
+    // Nothing stored
   }
 }

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { countryLabel, countryOptions, loadPageCountry, savePageCountry } from "./countries";
+import { countryLabel, countryOptions, loadPageCountry, resetPageCountries, savePageCountry } from "./countries";
 
 beforeEach(() => localStorage.clear());
 
@@ -13,15 +13,23 @@ describe("countryLabel", () => {
 });
 
 describe("page country", () => {
-  it("is remembered per page", () => {
-    expect(loadPageCountry("live")).toBeNull();
+  it("is remembered per page, an explicit Tous included", () => {
+    expect(loadPageCountry("live")).toBeUndefined();
     savePageCountry("live", "FR");
     savePageCountry("movies", "US");
     expect(loadPageCountry("live")).toBe("FR");
     expect(loadPageCountry("movies")).toBe("US");
-    expect(loadPageCountry("series")).toBeNull();
+    expect(loadPageCountry("series")).toBeUndefined();
     savePageCountry("live", null);
     expect(loadPageCountry("live")).toBeNull();
+  });
+
+  it("is forgotten when the default country changes", () => {
+    savePageCountry("live", null);
+    savePageCountry("series", "US");
+    resetPageCountries();
+    expect(loadPageCountry("live")).toBeUndefined();
+    expect(loadPageCountry("series")).toBeUndefined();
   });
 });
 

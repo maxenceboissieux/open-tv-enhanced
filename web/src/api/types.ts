@@ -94,6 +94,8 @@ export interface Settings {
   zoom: number | null;
   default_sort: number | null;
   preferred_version: string | null;
+  /** Country code applied by default on the live/movies/series pages */
+  default_country?: string | null;
   /** TMDB v3 key or v4 read token, for missing posters */
   tmdb_api_key?: string | null;
   enable_hwdec: boolean | null;

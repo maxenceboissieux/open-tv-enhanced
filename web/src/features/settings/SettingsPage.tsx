@@ -15,6 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { DefaultCountrySelect } from "@/components/DefaultCountrySelect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,6 +25,7 @@ import { Switch } from "@/components/ui/switch";
 import { invalidateContent } from "@/features/custom/refresh";
 import { SourceCard } from "@/features/sources/SourceCard";
 import { useRefreshState } from "@/features/sources/refresh-state";
+import { resetPageCountries } from "@/lib/countries";
 import { DEFAULT_VIEW_OPTIONS } from "@/lib/default-view";
 import { reportError } from "@/lib/errors";
 import { useAppStore } from "@/store/app-store";
@@ -42,7 +44,7 @@ const PREFERRED_VERSION_OPTIONS = [
 
 const BLANK: Settings = {
   recording_path: null, mpv_params: null, use_stream_caching: null, default_view: null, volume: null,
-  refresh_on_start: null, restream_port: null, enable_tray_icon: null, zoom: null, default_sort: null, preferred_version: null, tmdb_api_key: null,
+  refresh_on_start: null, restream_port: null, enable_tray_icon: null, zoom: null, default_sort: null, preferred_version: null, default_country: null, tmdb_api_key: null,
   enable_hwdec: null, always_ask_save: null, enable_gpu: null,
 };
 
@@ -270,6 +272,16 @@ export function SettingsPage() {
               ))}
             </SelectContent>
           </Select>
+        </Row>
+        <Row label="Pays par défaut (TV, Films, Séries)">
+          <DefaultCountrySelect
+            disabled={off}
+            value={draft.default_country ?? null}
+            onChange={(code) => {
+              resetPageCountries();
+              update({ default_country: code });
+            }}
+          />
         </Row>
         <Row label="Version préférée">
           <Select value={draft.preferred_version ?? "none"} onValueChange={(v) => update({ preferred_version: v === "none" ? null : v })}>

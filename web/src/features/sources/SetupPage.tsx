@@ -15,11 +15,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { DefaultCountrySelect } from "@/components/DefaultCountrySelect";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { resetPageCountries } from "@/lib/countries";
 import { reportError } from "@/lib/errors";
 import { useAppStore } from "@/store/app-store";
 
@@ -46,6 +48,9 @@ export function SetupPage() {
   const [userAgent, setUserAgent] = useState("");
   const [useTvgId, setUseTvgId] = useState(false);
   const [busy, setBusy] = useState(false);
+  const savedCountry = useAppStore((s) => s.settings?.default_country ?? null);
+  const [country, setCountry] = useState<string | null | undefined>(undefined);
+  const chosenCountry = country === undefined ? savedCountry : country;
   const [urlPrompt, setUrlPrompt] = useState<((fix: boolean) => void) | null>(null);
 
   const trimmedName = name.trim();
@@ -166,7 +171,19 @@ export function SetupPage() {
     }
   }
 
+  async function saveCountry() {
+    const settings = useAppStore.getState().settings;
+    if (!settings || chosenCountry === (settings.default_country ?? null)) return;
+    try {
+      await useAppStore.getState().setSettings({ ...settings, default_country: chosenCountry });
+      resetPageCountries();
+    } catch (err) {
+      reportError(err, "Impossible d'enregistrer le pays par défaut");
+    }
+  }
+
   async function finish() {
+    await saveCountry();
     try {
       await useAppStore.getState().loadSources();
       toast.success(trimmedName ? `« ${trimmedName} » ajoutée` : "Source ajoutée");
@@ -279,6 +296,12 @@ export function SetupPage() {
                 />
               </div>
             )}
+
+            <div className="space-y-1">
+              <Label htmlFor="src-country">Pays par défaut</Label>
+              <DefaultCountrySelect id="src-country" className="w-full" disabled={busy} value={chosenCountry} onChange={setCountry} />
+              <p className="text-xs text-muted-foreground">Filtre appliqué à TV, Films et Séries. Modifiable dans les réglages.</p>
+            </div>
 
             {showTvgId && (
               <div className="flex items-center gap-2">

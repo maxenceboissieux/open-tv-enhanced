@@ -119,6 +119,9 @@ pub struct Settings {
     pub default_sort: Option<u8>,
     #[serde(default)]
     pub preferred_version: Option<String>,
+    /// Category prefix code applied by default on the live/movies/series pages
+    #[serde(default)]
+    pub default_country: Option<String>,
     #[serde(default)]
     pub tmdb_api_key: Option<String>,
     pub enable_hwdec: Option<bool>,

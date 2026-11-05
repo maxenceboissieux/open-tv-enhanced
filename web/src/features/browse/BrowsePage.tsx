@@ -85,7 +85,10 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
   const setLocalQuery = useCallback((q: string) => setParam("filter", q), [setParam]);
   // Each of live/movies/series keeps its own country (BrowseView remounts per pathname)
   const countryPage = kind === "live" || kind === "movies" || kind === "series" ? kind : null;
-  const [country, setCountryState] = useState(() => (countryPage ? loadPageCountry(countryPage) : null));
+  // A page never set follows the default country of the settings
+  const defaultCountry = useAppStore((s) => s.settings?.default_country ?? null);
+  const [pageCountry, setCountryState] = useState(() => (countryPage ? loadPageCountry(countryPage) : null));
+  const country = pageCountry === undefined ? defaultCountry : pageCountry;
   const setCountry = (c: string | null) => {
     setCountryState(c);
     if (countryPage) savePageCountry(countryPage, c);
