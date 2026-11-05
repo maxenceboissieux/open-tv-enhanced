@@ -30,7 +30,10 @@ export function PosterCard({ channel, onActivate, menu, focused }: PosterCardPro
           </span>
         )}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent to-55%" />
-        <span className="absolute inset-x-0 bottom-0 line-clamp-3 p-2 text-sm leading-tight font-extrabold">{title}</span>
+        {/* Padding on the wrapper: on the clamped element, the cut-off line would show through it */}
+        <div className="absolute inset-x-0 bottom-0 p-2">
+          <span className="line-clamp-3 text-sm leading-tight font-extrabold">{title}</span>
+        </div>
       </div>
     </Interactive>
   );
