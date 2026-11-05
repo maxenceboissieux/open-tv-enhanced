@@ -124,6 +124,19 @@ export interface Filters {
   tmdb_ids?: number[] | null;
 }
 
+/** A trending title of the catalogue with what the billboard shows of it */
+export interface Featured {
+  channel: Channel;
+  /** Position among the featured titles, from 1 */
+  rank: number;
+  backdrop: string | null;
+  logo: string | null;
+  overview: string | null;
+  rating: number | null;
+  year: string | null;
+  genres: string[];
+}
+
 export interface CountryCount {
   code: string;
   /** Visible categories */

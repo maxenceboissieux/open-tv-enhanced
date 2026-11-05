@@ -7,6 +7,7 @@ import type {
   CustomChannelExtraData,
   EPG,
   EPGNotify,
+  Featured,
   Filters,
   Group,
   IdName,
@@ -21,6 +22,7 @@ export const api = {
   getVersions: (filters: Filters, tmdb: number) =>
     invoke<Channel[]>("get_versions", { filters, tmdb }),
   getVersionInfo: (channel: Channel) => invoke<VersionInfo>("get_version_info", { channel }),
+  featured: (filters: Filters) => invoke<Featured[] | null>("featured", { filters }),
   trending: (filters: Filters) => invoke<Channel[] | null>("trending", { filters }),
   resolvePoster: (channelId: number) => invoke<string | null>("resolve_poster", { channelId }),
   bulkUpdate: (filters: Filters, action: BulkAction) =>

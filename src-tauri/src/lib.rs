@@ -78,6 +78,7 @@ pub fn run() {
             get_version_info,
             resolve_poster,
             trending,
+            featured,
             hide_channels,
             favorite_channel,
             unfavorite_channel,
@@ -328,6 +329,13 @@ async fn trending(filters: Filters) -> Result<Option<Vec<Channel>>, String> {
     sql::search_ranked(filters, &ids, 20)
         .map(Some)
         .map_err(map_err_frontend)
+}
+
+/// The billboard: the week's top trending titles of the catalogue with TMDB details; None
+/// without a TMDB key
+#[tauri::command(async)]
+async fn featured(filters: Filters) -> Result<Option<Vec<tmdb::Featured>>, String> {
+    tmdb::featured(filters, 5).await.map_err(map_err_frontend)
 }
 
 #[tauri::command(async)]

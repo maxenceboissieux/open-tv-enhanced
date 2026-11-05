@@ -3,7 +3,12 @@
 //! By tmdb id when the provider gave one, else by title and year. Found posters are written
 //! back to the channel rows, so each title is asked once per import.
 
-use crate::{media_type, settings, sql, utils::http_client_builder};
+use crate::{
+    media_type, settings, sql,
+    types::{Channel, Filters},
+    utils::http_client_builder,
+};
+use serde::Serialize;
 use anyhow::{Context, Result, bail};
 use regex::Regex;
 use reqwest::{StatusCode, Url};
@@ -107,8 +112,15 @@ async fn lookup(key: &str, media: u8, tmdb: Option<i64>, title: &str) -> Result<
 /// TMDB pages of trending titles read (20 per page)
 const TRENDING_PAGES: u32 = 3;
 const TRENDING_TTL: Duration = Duration::from_secs(3 * 3600);
+const LANGUAGE: &str = "fr-FR";
+const BACKDROP_BASE: &str = "https://image.tmdb.org/t/p/w1280";
 
-static TRENDING: LazyLock<Mutex<HashMap<u8, (Instant, Vec<i64>)>>> =
+/// Raw TMDB trending results per media type (French texts), best first
+static TRENDING: LazyLock<Mutex<HashMap<u8, (Instant, Vec<Value>)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static GENRES: LazyLock<Mutex<HashMap<u8, HashMap<i64, String>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static LOGOS: LazyLock<Mutex<HashMap<(u8, i64), Option<String>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn api_key() -> Result<Option<String>> {
@@ -118,27 +130,134 @@ fn api_key() -> Result<Option<String>> {
         .filter(|k| !k.is_empty()))
 }
 
+async fn trending_results(key: &str, media: u8) -> Result<Vec<Value>> {
+    if let Some((at, results)) = TRENDING.lock().ok().and_then(|t| t.get(&media).cloned()) {
+        if at.elapsed() < TRENDING_TTL {
+            return Ok(results);
+        }
+    }
+    let kind = kind(media)?;
+    let mut results: Vec<Value> = Vec::new();
+    for page in 1..=TRENDING_PAGES {
+        let body = get(
+            key,
+            &format!("trending/{kind}/week"),
+            &[("page", page.to_string()), ("language", LANGUAGE.to_string())],
+        )
+        .await?;
+        let Some(list) = body["results"].as_array() else { break };
+        results.extend(list.iter().filter(|r| r["id"].is_i64()).cloned());
+    }
+    if let Ok(mut cache) = TRENDING.lock() {
+        cache.insert(media, (Instant::now(), results.clone()));
+    }
+    Ok(results)
+}
+
 /// TMDB ids of the week's trending movies or series, best first; None without a TMDB key
 pub async fn trending_ids(media: u8) -> Result<Option<Vec<i64>>> {
     let Some(key) = api_key()? else {
         return Ok(None);
     };
-    if let Some((at, ids)) = TRENDING.lock().ok().and_then(|t| t.get(&media).cloned()) {
-        if at.elapsed() < TRENDING_TTL {
-            return Ok(Some(ids));
-        }
+    let results = trending_results(&key, media).await?;
+    Ok(Some(results.iter().filter_map(|r| r["id"].as_i64()).collect()))
+}
+
+async fn genre_names(key: &str, media: u8) -> Result<HashMap<i64, String>> {
+    if let Some(names) = GENRES.lock().ok().and_then(|g| g.get(&media).cloned()) {
+        return Ok(names);
     }
-    let kind = kind(media)?;
-    let mut ids: Vec<i64> = Vec::new();
-    for page in 1..=TRENDING_PAGES {
-        let body = get(&key, &format!("trending/{kind}/week"), &[("page", page.to_string())]).await?;
-        let Some(results) = body["results"].as_array() else { break };
-        ids.extend(results.iter().filter_map(|r| r["id"].as_i64()));
+    let body = get(key, &format!("genre/{}/list", kind(media)?), &[("language", LANGUAGE.to_string())]).await?;
+    let names: HashMap<i64, String> = body["genres"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|g| Some((g["id"].as_i64()?, g["name"].as_str()?.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Ok(mut cache) = GENRES.lock() {
+        cache.insert(media, names.clone());
     }
-    if let Ok(mut cache) = TRENDING.lock() {
-        cache.insert(media, (Instant::now(), ids.clone()));
+    Ok(names)
+}
+
+/// Title logo, French first, else English, else one without text language
+async fn logo(key: &str, media: u8, id: i64) -> Result<Option<String>> {
+    if let Some(found) = LOGOS.lock().ok().and_then(|l| l.get(&(media, id)).cloned()) {
+        return Ok(found);
     }
-    Ok(Some(ids))
+    let body = get(
+        key,
+        &format!("{}/{id}/images", kind(media)?),
+        &[("include_image_language", "fr,en,null".to_string())],
+    )
+    .await?;
+    let logos = body["logos"].as_array().cloned().unwrap_or_default();
+    let found = ["fr", "en", ""]
+        .iter()
+        .find_map(|lang| {
+            logos.iter().find(|l| l["iso_639_1"].as_str().unwrap_or("") == *lang)
+        })
+        .and_then(|l| l["file_path"].as_str())
+        .map(|p| format!("{POSTER_BASE}{}", p.replace(".svg", ".png")));
+    if let Ok(mut cache) = LOGOS.lock() {
+        cache.insert((media, id), found.clone());
+    }
+    Ok(found)
+}
+
+/// A trending title of the catalogue, with what the billboard shows of it
+#[derive(Clone, Debug, Serialize)]
+pub struct Featured {
+    pub channel: Channel,
+    /// Position among the featured titles, from 1
+    pub rank: usize,
+    pub backdrop: Option<String>,
+    pub logo: Option<String>,
+    pub overview: Option<String>,
+    pub rating: Option<f64>,
+    pub year: Option<String>,
+    pub genres: Vec<String>,
+}
+
+/// The week's top trending titles found in the catalogue, with TMDB details; None without a key
+pub async fn featured(filters: Filters, limit: usize) -> Result<Option<Vec<Featured>>> {
+    let Some(key) = api_key()? else {
+        return Ok(None);
+    };
+    let media = filters
+        .media_types
+        .as_ref()
+        .and_then(|t| t.first().copied())
+        .context("no media type")?;
+    let results = trending_results(&key, media).await?;
+    let ids: Vec<i64> = results.iter().filter_map(|r| r["id"].as_i64()).collect();
+    let channels = sql::search_ranked(filters, &ids, limit)?;
+    let genres = genre_names(&key, media).await.unwrap_or_default();
+    let mut list = Vec::with_capacity(channels.len());
+    for (i, channel) in channels.into_iter().enumerate() {
+        let Some(id) = channel.tmdb else { continue };
+        let Some(item) = results.iter().find(|r| r["id"].as_i64() == Some(id)) else { continue };
+        let text = |field: &str| item[field].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+        list.push(Featured {
+            rank: i + 1,
+            backdrop: text("backdrop_path").map(|p| format!("{BACKDROP_BASE}{p}")),
+            // A missing logo only means the title is written out
+            logo: logo(&key, media, id).await.unwrap_or(None),
+            overview: text("overview"),
+            rating: item["vote_average"].as_f64().filter(|r| *r > 0.0),
+            year: text("release_date")
+                .or_else(|| text("first_air_date"))
+                .map(|d| d.chars().take(4).collect()),
+            genres: item["genre_ids"]
+                .as_array()
+                .map(|ids| ids.iter().filter_map(|g| genres.get(&g.as_i64()?).cloned()).take(3).collect())
+                .unwrap_or_default(),
+            channel,
+        });
+    }
+    Ok(Some(list))
 }
 
 /// TMDB poster for `channel_id`, written to its row (and to the other versions of the same
@@ -209,5 +328,41 @@ mod tests {
         let v: Value = serde_json::json!({"poster_path": "/abc.jpg"});
         assert_eq!(poster(&v).as_deref(), Some("https://image.tmdb.org/t/p/w500/abc.jpg"));
         assert_eq!(poster(&serde_json::json!({"poster_path": null})), None);
+    }
+}
+
+#[cfg(test)]
+mod real_data {
+    use super::*;
+
+    /// Reads the app's database and calls TMDB: `cargo test --lib real_featured -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn real_featured() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        for media in [media_type::MOVIE, media_type::SERIE] {
+            let filters = Filters {
+                source_ids: vec![1],
+                media_types: Some(vec![media]),
+                page: 1,
+                country: Some("FR".into()),
+                ..Default::default()
+            };
+            let list = rt.block_on(featured(filters, 5)).unwrap().unwrap();
+            for f in list {
+                println!(
+                    "{} {:?} v{:?} | {:?} {:?} {:?} | logo={} backdrop={} | {}",
+                    f.rank,
+                    f.channel.title,
+                    f.channel.versions,
+                    f.rating,
+                    f.year,
+                    f.genres,
+                    f.logo.is_some(),
+                    f.backdrop.is_some(),
+                    f.overview.unwrap_or_default().chars().take(60).collect::<String>()
+                );
+            }
+        }
     }
 }

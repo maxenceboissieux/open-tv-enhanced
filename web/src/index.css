@@ -65,3 +65,13 @@
     @apply bg-background text-foreground font-sans antialiased;
   }
 }
+
+/* Billboard marker: fills over the slide's duration */
+@keyframes billboard-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}

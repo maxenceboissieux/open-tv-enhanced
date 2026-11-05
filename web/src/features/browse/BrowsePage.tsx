@@ -17,16 +17,18 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { belongsToView } from "@/features/actions/cache-patch";
+import { belongsToView, patchCachedChannel } from "@/features/actions/cache-patch";
 import { VersionPicker } from "@/features/versions/VersionPicker";
 import { versionFilters } from "@/features/versions/version-order";
 import { useSearch } from "@/hooks/use-search";
 import { loadPageCountry, savePageCountry } from "@/lib/countries";
 import { reportError } from "@/lib/errors";
 import { useAppStore } from "@/store/app-store";
+import { Billboard } from "./Billboard";
 import { Breadcrumbs } from "./Breadcrumbs";
 import { BrowseToolbar } from "./BrowseToolbar";
 import { MediaGrid } from "./MediaGrid";
+import { useActivateChannel } from "./use-activate-channel";
 import { ALL_TYPES, buildFilters, parseTypes, type BrowseKind, type BrowseRoute, type MyListTab } from "./filters";
 
 const TITLES: Partial<Record<BrowseKind, string>> = {
@@ -131,6 +133,28 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
   const invalidParams = required.some((k) => !Number.isFinite(route[k] as number));
 
   const search = useSearch(filters, !invalidParams && enabledSourceIds.length > 0);
+  // Billboard of the week's trends on the Films and Séries grids, while no text filter narrows them
+  const hasTmdbKey = useAppStore((s) => !!s.settings?.tmdb_api_key);
+  const showBillboard = (kind === "movies" || kind === "series") && view === "all" && !localQuery && hasTmdbKey;
+  const featured = useQuery({
+    queryKey: ["featured", filters.source_ids, filters.media_types, filters.country, filters.preferred_version],
+    queryFn: () => api.featured({ ...filters, query: null, page: 1 }),
+    enabled: showBillboard && enabledSourceIds.length > 0,
+    staleTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+  const billboardItems = showBillboard ? (featured.data ?? []) : [];
+  const { activate } = useActivateChannel(route);
+  const openFeatured = (c: Channel) => ((c.versions ?? 0) > 1 ? setPicker({ card: c, open: true }) : void activate(c));
+  const toggleFeaturedList = async (c: Channel) => {
+    try {
+      await (c.favorite ? api.unfavorite(c.id as number) : api.favorite(c.id as number));
+      patchCachedChannel(queryClient, c, c.favorite ? "unfavorite" : "favorite");
+      await queryClient.invalidateQueries({ queryKey: ["featured"] });
+    } catch (e) {
+      reportError(e);
+    }
+  };
   const countries = useQuery({
     queryKey: ["countries", enabledSourceIds, filters.media_types],
     queryFn: () => api.getCountries(enabledSourceIds, filters.media_types ?? []),
@@ -187,6 +211,10 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
   };
 
   return (
+    <>
+    {billboardItems.length > 0 && (
+      <Billboard items={billboardItems} onPlay={openFeatured} onToggleList={(c) => void toggleFeaturedList(c)} />
+    )}
     <div className="flex flex-col gap-5 px-6 py-6">
       <Breadcrumbs title={title} parent={parent} showBack={parent !== undefined || kind === "search"} />
       {kind === "myList" && (
@@ -267,5 +295,6 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+    </>
   );
 }
