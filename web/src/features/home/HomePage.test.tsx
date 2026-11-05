@@ -68,6 +68,23 @@ describe("HomePage", () => {
     expect(screen.getByText("Films")).toBeInTheDocument();
   });
 
+  it("filters the catalogue rows by the default country, not history or favorites", async () => {
+    useAppStore.setState({ settings: { default_country: "FR" } as never });
+    const seen: Filters[] = [];
+    mockSearch((f) => {
+      seen.push(f);
+      return [];
+    });
+    renderHome();
+    await waitFor(() => expect(seen).toHaveLength(5));
+    const country = (v: ViewType, t: MediaType) =>
+      seen.find((f) => f.view_type === v && f.media_types?.[0] === t)?.country;
+    expect(country(ViewType.All, MediaType.Movie)).toBe("FR");
+    expect(country(ViewType.All, MediaType.Serie)).toBe("FR");
+    expect(country(ViewType.Favorites, MediaType.Livestream)).toBeNull();
+    expect(country(ViewType.History, MediaType.Livestream)).toBeNull();
+  });
+
   it("falls back to live history for the live row", async () => {
     mockSearch((f) => (f.view_type === ViewType.History ? [live] : []));
     renderHome();

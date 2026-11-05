@@ -30,6 +30,8 @@ const QUERIES = {
   series: { media_types: [MediaType.Serie], view_type: ViewType.All, sort: SortType.Provider },
 } as const;
 type QueryName = keyof typeof QUERIES;
+// Catalogue rows follow the default country; history and favorites are the user's own picks
+const BY_COUNTRY: ReadonlySet<QueryName> = new Set(["movies", "series"]);
 const NAMES = Object.keys(QUERIES) as QueryName[];
 
 const EMPTY: Channel[] = [];
@@ -43,6 +45,7 @@ export function HomePage() {
   const queryClient = useQueryClient();
   const sourceIds = useAppStore(useShallow((s) => s.enabledSourceIds()));
   const xtreamIds = useAppStore(useShallow((s) => [...s.xtreamSourceIds()]));
+  const defaultCountry = useAppStore((s) => s.settings?.default_country ?? null);
   const { activate } = useActivateChannel();
 
   const results = useQueries({
@@ -57,6 +60,7 @@ export function HomePage() {
         page: 1,
         ...QUERIES[name],
         media_types: [...QUERIES[name].media_types],
+        country: BY_COUNTRY.has(name) ? defaultCountry : null,
       };
       return {
         queryKey: ["home", name, filters],
