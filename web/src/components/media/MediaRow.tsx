@@ -37,7 +37,7 @@ export function MediaRow({ title, subtitle, seeAllHref, children }: MediaRowProp
         )}
       </div>
       {/* onKeyDownCapture={undefined} drops the shadcn arrow handler: useGridNavigation is the single owner. */}
-      <Carousel opts={{ dragFree: true, align: "start" }} setApi={setApi} onKeyDownCapture={undefined} className="-my-2">
+      <Carousel opts={{ dragFree: true, align: "start", slidesToScroll: "auto" }} setApi={setApi} onKeyDownCapture={undefined} className="-my-2">
         <CarouselContent className="-ml-3 py-2">
           {items.map((child, i) => (
             <CarouselItem key={i} className="basis-auto pl-3">
