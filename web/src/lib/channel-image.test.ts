@@ -19,5 +19,9 @@ describe("channelImages", () => {
     expect(channelImages(ch(MediaType.Movie, "a", "b"))).toEqual(["b"]);
     expect(channelImages(ch(MediaType.Movie, "", "https://image.tmdb.org/t/p/w600_and_h900_bestv2"))).toEqual([]);
     expect(channelImages(ch(MediaType.Movie, "", "https://image.tmdb.org/t/p/w600/x.jpg"))).toEqual(["https://image.tmdb.org/t/p/w600/x.jpg"]);
+    expect(channelImages(ch(MediaType.Movie, "", "https://image.tmdb.org/t/p/w185/s.jpg"))).toEqual([
+      "https://image.tmdb.org/t/p/w780/s.jpg",
+      "https://image.tmdb.org/t/p/w185/s.jpg",
+    ]);
   });
 });
