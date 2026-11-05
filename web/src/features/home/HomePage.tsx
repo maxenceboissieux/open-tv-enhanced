@@ -1,7 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { Inbox } from "lucide-react";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useShallow } from "zustand/react/shallow";
 import { api } from "@/api/commands";
 import { MediaType, SortType, ViewType, type Channel, type Filters } from "@/api/types";
@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ChannelActionMenu } from "@/features/actions/ChannelActionMenu";
 import { belongsToView, patchCachedChannel } from "@/features/actions/cache-patch";
 import { useActivateChannel } from "@/features/browse/use-activate-channel";
+import { VersionPicker } from "@/features/versions/VersionPicker";
 import { useNowPlaying } from "@/hooks/use-now-playing";
 import { reportError } from "@/lib/errors";
 import { pickFeatured } from "@/lib/featured";
@@ -36,6 +37,25 @@ const NAMES = Object.keys(QUERIES) as QueryName[];
 
 const EMPTY: Channel[] = [];
 
+/** Filters of a trending row: grouped versions, like the movies/series grid */
+function trendingFilters(sourceIds: number[], type: MediaType, country: string | null, preferred: string | null): Filters {
+  return {
+    query: null,
+    source_ids: sourceIds,
+    media_types: [type],
+    view_type: ViewType.All,
+    page: 1,
+    series_id: null,
+    group_id: null,
+    use_keywords: false,
+    sort: SortType.Provider,
+    season: null,
+    country,
+    group_versions: true,
+    preferred_version: preferred,
+  };
+}
+
 function episodeOrMovie(c: Channel) {
   if (c.media_type === MediaType.Serie) return "Série";
   return c.episode_num != null || c.series_id != null ? "Épisode" : "Film";
@@ -46,6 +66,28 @@ export function HomePage() {
   const sourceIds = useAppStore(useShallow((s) => s.enabledSourceIds()));
   const xtreamIds = useAppStore(useShallow((s) => [...s.xtreamSourceIds()]));
   const defaultCountry = useAppStore((s) => s.settings?.default_country ?? null);
+  const preferred = useAppStore((s) => s.settings?.preferred_version ?? null);
+  const hasTmdbKey = useAppStore((s) => !!s.settings?.tmdb_api_key);
+  const [picker, setPicker] = useState<{ card: Channel; filters: Filters; open: boolean } | null>(null);
+
+  // The week's TMDB trends found in the catalogue; without a key (null) or a match, the rows below
+  // fall back to the provider's first titles
+  const trendFilters = useMemo(
+    () => ({
+      movies: trendingFilters(sourceIds, MediaType.Movie, defaultCountry, preferred),
+      series: trendingFilters(sourceIds, MediaType.Serie, defaultCountry, preferred),
+    }),
+    [sourceIds, defaultCountry, preferred],
+  );
+  const trendOptions = (f: Filters) => ({
+    queryKey: ["home", "trending", f],
+    queryFn: () => api.trending(f),
+    enabled: hasTmdbKey && sourceIds.length > 0,
+    staleTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+  const trendingMovies = useQuery(trendOptions(trendFilters.movies)).data ?? null;
+  const trendingSeries = useQuery(trendOptions(trendFilters.series)).data ?? null;
   const { activate } = useActivateChannel();
 
   const results = useQueries({
@@ -185,25 +227,60 @@ export function HomePage() {
         </MediaRow>
       )}
 
-      {rows.movies.length > 0 && (
-        <MediaRow title="Films" seeAllHref="/movies">
-          {rows.movies.map((c) => (
-            <ChannelActionMenu key={c.id} channel={c} view={ViewType.All}>
-              {(menu) => <PosterCard channel={c} menu={menu} onActivate={() => void activate(c)} />}
-            </ChannelActionMenu>
-          ))}
-        </MediaRow>
+      {trendingMovies && trendingMovies.length > 0 ? (
+        <TrendingRow title="Films tendance cette semaine" seeAllHref="/movies" channels={trendingMovies} onOpen={(c) => (
+          (c.versions ?? 0) > 1 ? setPicker({ card: c, filters: trendFilters.movies, open: true }) : void activate(c)
+        )} />
+      ) : (
+        rows.movies.length > 0 && (
+          <MediaRow title="Films" seeAllHref="/movies">
+            {rows.movies.map((c) => (
+              <ChannelActionMenu key={c.id} channel={c} view={ViewType.All}>
+                {(menu) => <PosterCard channel={c} menu={menu} onActivate={() => void activate(c)} />}
+              </ChannelActionMenu>
+            ))}
+          </MediaRow>
+        )
       )}
 
-      {rows.series.length > 0 && (
-        <MediaRow title="Séries" seeAllHref="/series">
-          {rows.series.map((c) => (
-            <ChannelActionMenu key={c.id} channel={c} view={ViewType.All}>
-              {(menu) => <PosterCard channel={c} menu={menu} onActivate={() => void activate(c)} />}
-            </ChannelActionMenu>
-          ))}
-        </MediaRow>
+      {trendingSeries && trendingSeries.length > 0 ? (
+        <TrendingRow title="Séries tendance cette semaine" seeAllHref="/series" channels={trendingSeries} onOpen={(c) => (
+          (c.versions ?? 0) > 1 ? setPicker({ card: c, filters: trendFilters.series, open: true }) : void activate(c)
+        )} />
+      ) : (
+        rows.series.length > 0 && (
+          <MediaRow title="Séries" seeAllHref="/series">
+            {rows.series.map((c) => (
+              <ChannelActionMenu key={c.id} channel={c} view={ViewType.All}>
+                {(menu) => <PosterCard channel={c} menu={menu} onActivate={() => void activate(c)} />}
+              </ChannelActionMenu>
+            ))}
+          </MediaRow>
+        )
+      )}
+
+      {picker && (
+        <VersionPicker
+          key={`${picker.card.source_id}-${picker.card.tmdb}`}
+          open={picker.open}
+          card={picker.card}
+          filters={picker.filters}
+          onClose={() => setPicker((p) => (p ? { ...p, open: false } : p))}
+        />
       )}
     </div>
+  );
+}
+
+/** TMDB order; a title with several versions opens the picker */
+function TrendingRow({ title, seeAllHref, channels, onOpen }: { title: string; seeAllHref: string; channels: Channel[]; onOpen: (c: Channel) => void }) {
+  return (
+    <MediaRow title={title} seeAllHref={seeAllHref}>
+      {channels.map((c) => (
+        <ChannelActionMenu key={c.id} channel={c} view={ViewType.All}>
+          {(menu) => <PosterCard channel={c} menu={menu} onActivate={() => onOpen(c)} />}
+        </ChannelActionMenu>
+      ))}
+    </MediaRow>
   );
 }

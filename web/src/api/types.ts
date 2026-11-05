@@ -120,6 +120,8 @@ export interface Filters {
   group_versions?: boolean;
   /** "VO" or "VF": flags groups holding a version in that language */
   preferred_version?: string | null;
+  /** Only these titles (TMDB ids) */
+  tmdb_ids?: number[] | null;
 }
 
 export interface CountryCount {

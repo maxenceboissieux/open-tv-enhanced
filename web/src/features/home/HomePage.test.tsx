@@ -85,6 +85,27 @@ describe("HomePage", () => {
     expect(country(ViewType.History, MediaType.Livestream)).toBeNull();
   });
 
+  it("shows the week's trends instead of the provider's first titles once a TMDB key is set", async () => {
+    useAppStore.setState({ settings: { tmdb_api_key: "k", default_country: "FR" } as never });
+    const trendArgs: Filters[] = [];
+    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+      const f = (args as { filters: Filters } | undefined)?.filters;
+      if (cmd === "trending") {
+        trendArgs.push(f!);
+        return f!.media_types?.[0] === MediaType.Movie ? [{ ...live, id: 20, name: "Tendance", title: "Tendance", versions: 1, media_type: MediaType.Movie }] : null;
+      }
+      if (cmd === "search" && f?.view_type === ViewType.All) return [{ ...live, id: 30 + f.media_types![0], name: `Fournisseur ${f.media_types![0]}`, media_type: f.media_types![0] }];
+      return [];
+    });
+    renderHome();
+    expect(await screen.findByText("Films tendance cette semaine")).toBeInTheDocument();
+    expect(screen.getByText("Tendance")).toBeInTheDocument();
+    expect(screen.queryByText(`Fournisseur ${MediaType.Movie}`)).toBeNull();
+    // No trend for series: the provider row stays
+    expect(await screen.findByText(`Fournisseur ${MediaType.Serie}`)).toBeInTheDocument();
+    expect(trendArgs.every((f) => f.country === "FR" && f.group_versions)).toBe(true);
+  });
+
   it("falls back to live history for the live row", async () => {
     mockSearch((f) => (f.view_type === ViewType.History ? [live] : []));
     renderHome();

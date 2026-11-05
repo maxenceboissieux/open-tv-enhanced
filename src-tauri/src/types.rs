@@ -150,6 +150,9 @@ pub struct Filters {
     /// "VO" or "VF": flags groups holding a version in that language
     #[serde(default)]
     pub preferred_version: Option<String>,
+    /// Only these titles (TMDB ids), e.g. the week's trending ones
+    #[serde(default)]
+    pub tmdb_ids: Option<Vec<i64>>,
 }
 
 #[derive(Clone, PartialEq, Debug, Deserialize, Serialize, Default)]

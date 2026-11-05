@@ -558,6 +558,47 @@ fn search_on(conn: &rusqlite::Connection, filters: Filters) -> Result<Vec<Channe
     Ok(channels)
 }
 
+/// Catalogue titles among `ranked` (TMDB ids, best first), one card per title in that order
+pub fn search_ranked(filters: Filters, ranked: &[i64], limit: usize) -> Result<Vec<Channel>> {
+    let conn = get_conn()?;
+    search_ranked_on(&conn, filters, ranked, limit)
+}
+
+fn search_ranked_on(
+    conn: &rusqlite::Connection,
+    filters: Filters,
+    ranked: &[i64],
+    limit: usize,
+) -> Result<Vec<Channel>> {
+    let filters = Filters {
+        tmdb_ids: Some(ranked.to_vec()),
+        group_versions: true,
+        view_type: view_type::ALL,
+        sort: sort_type::PROVIDER,
+        query: None,
+        series_id: None,
+        group_id: None,
+        season: None,
+        ..filters
+    };
+    let mut found: Vec<Channel> = Vec::new();
+    for page in 1..=ranked.len().div_ceil(PAGE_SIZE as usize).max(1) {
+        let rows = search_on(conn, Filters { page: page as u8, ..filters.clone() })?;
+        let done = rows.len() < PAGE_SIZE as usize;
+        found.extend(rows);
+        if done {
+            break;
+        }
+    }
+    let rank = |c: &Channel| ranked.iter().position(|t| Some(*t) == c.tmdb).unwrap_or(usize::MAX);
+    found.sort_by_key(|c| rank(c));
+    // one card per title even when several sources carry it
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|c| seen.insert(c.tmdb));
+    found.truncate(limit);
+    Ok(found)
+}
+
 /// Versions are grouped on the movies/series "all" grid only
 fn groups_versions(filters: &Filters, media_types: &[u8]) -> bool {
     filters.group_versions
@@ -723,6 +764,14 @@ fn channel_conditions(
     }
     if filters.view_type == view_type::HISTORY {
         sql_query += "\nAND last_watched IS NOT NULL";
+    }
+    if let Some(ids) = &filters.tmdb_ids {
+        // integers, inlined like the country's group ids
+        let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
+        sql_query += &match ids.is_empty() {
+            true => "\nAND 0".to_string(),
+            false => format!("\nAND tmdb IN ({})", ids.join(",")),
+        };
     }
     Ok((sql_query, params))
 }
@@ -2439,6 +2488,20 @@ mod tests {
         rows.iter()
             .find(|c| c.name.starts_with(name))
             .unwrap_or_else(|| panic!("{name} missing"))
+    }
+
+    #[test]
+    fn ranked_search_follows_the_ranking() {
+        let conn = grouping_db();
+        // Dune (1) first, an id missing from the catalogue skipped, Ted Lasso grouped
+        let rows = search_ranked_on(&conn, series_filters(), &[1, 555, 97546], 10).unwrap();
+        let titles: Vec<_> = rows.iter().map(|c| (c.title.clone().unwrap(), c.versions)).collect();
+        assert_eq!(titles, vec![("Dune".into(), Some(1)), ("Ted Lasso".into(), Some(3))]);
+        let fr = Filters { country: Some("FR".into()), ..series_filters() };
+        let rows = search_ranked_on(&conn, fr, &[97546, 1], 1).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].title.as_deref(), rows[0].versions), (Some("Ted Lasso"), Some(2)));
+        assert!(search_ranked_on(&conn, series_filters(), &[], 10).unwrap().is_empty());
     }
 
     #[test]

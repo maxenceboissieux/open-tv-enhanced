@@ -10,8 +10,9 @@ use reqwest::{StatusCode, Url};
 use rusqlite::params;
 use serde_json::Value;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     sync::{LazyLock, Mutex},
+    time::{Duration, Instant},
 };
 
 const API: &str = "https://api.themoviedb.org/3/";
@@ -103,14 +104,47 @@ async fn lookup(key: &str, media: u8, tmdb: Option<i64>, title: &str) -> Result<
         .and_then(|list| list.iter().find_map(poster)))
 }
 
+/// TMDB pages of trending titles read (20 per page)
+const TRENDING_PAGES: u32 = 3;
+const TRENDING_TTL: Duration = Duration::from_secs(3 * 3600);
+
+static TRENDING: LazyLock<Mutex<HashMap<u8, (Instant, Vec<i64>)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn api_key() -> Result<Option<String>> {
+    Ok(settings::get_settings()?
+        .tmdb_api_key
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty()))
+}
+
+/// TMDB ids of the week's trending movies or series, best first; None without a TMDB key
+pub async fn trending_ids(media: u8) -> Result<Option<Vec<i64>>> {
+    let Some(key) = api_key()? else {
+        return Ok(None);
+    };
+    if let Some((at, ids)) = TRENDING.lock().ok().and_then(|t| t.get(&media).cloned()) {
+        if at.elapsed() < TRENDING_TTL {
+            return Ok(Some(ids));
+        }
+    }
+    let kind = kind(media)?;
+    let mut ids: Vec<i64> = Vec::new();
+    for page in 1..=TRENDING_PAGES {
+        let body = get(&key, &format!("trending/{kind}/week"), &[("page", page.to_string())]).await?;
+        let Some(results) = body["results"].as_array() else { break };
+        ids.extend(results.iter().filter_map(|r| r["id"].as_i64()));
+    }
+    if let Ok(mut cache) = TRENDING.lock() {
+        cache.insert(media, (Instant::now(), ids.clone()));
+    }
+    Ok(Some(ids))
+}
+
 /// TMDB poster for `channel_id`, written to its row (and to the other versions of the same
 /// title); None when TMDB has none or no key is set
 pub async fn resolve_poster(channel_id: i64) -> Result<Option<String>> {
-    let Some(key) = settings::get_settings()?
-        .tmdb_api_key
-        .map(|k| k.trim().to_string())
-        .filter(|k| !k.is_empty())
-    else {
+    let Some(key) = api_key()? else {
         return Ok(None);
     };
     let (source_id, media, tmdb, name, title) = {
