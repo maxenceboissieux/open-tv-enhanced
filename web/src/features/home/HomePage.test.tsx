@@ -85,43 +85,47 @@ describe("HomePage", () => {
     expect(country(ViewType.History, MediaType.Livestream)).toBeNull();
   });
 
-  it("shows the week's trends instead of the provider's first titles once a TMDB key is set", async () => {
+  it("keeps the provider's first titles only for the side the banner has no top for", async () => {
     useAppStore.setState({ settings: { tmdb_api_key: "k", default_country: "FR" } as never });
-    const trendArgs: Filters[] = [];
     vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
       const f = (args as { filters: Filters } | undefined)?.filters;
-      if (cmd === "trending") {
-        trendArgs.push(f!);
-        return f!.media_types?.[0] === MediaType.Movie ? [{ ...live, id: 20, name: "Tendance", title: "Tendance", versions: 1, media_type: MediaType.Movie }] : null;
+      if (cmd === "featured") {
+        return f!.media_types?.[0] === MediaType.Movie
+          ? [{ channel: { ...live, id: 20, name: "Tendance", title: "Tendance", versions: 1, media_type: MediaType.Movie }, rank: 1, backdrop: null, logo: null, overview: null, rating: null, year: null, genres: [] }]
+          : [];
       }
       if (cmd === "search" && f?.view_type === ViewType.All) return [{ ...live, id: 30 + f.media_types![0], name: `Fournisseur ${f.media_types![0]}`, media_type: f.media_types![0] }];
       return [];
     });
     renderHome();
-    expect(await screen.findByText("Films tendance cette semaine")).toBeInTheDocument();
-    expect(screen.getByText("Tendance")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Tendance" })).toBeInTheDocument();
+    expect(screen.queryByText("Films tendance cette semaine")).toBeNull();
     expect(screen.queryByText(`Fournisseur ${MediaType.Movie}`)).toBeNull();
-    // No trend for series: the provider row stays
+    // No top for series: the provider row stays
     expect(await screen.findByText(`Fournisseur ${MediaType.Serie}`)).toBeInTheDocument();
-    expect(trendArgs.every((f) => f.country === "FR" && f.group_versions)).toBe(true);
   });
 
-  it("shows the movies and series billboard in place of the hero once a TMDB key is set", async () => {
+  it("shows the top films and top series side by side in place of the hero once a TMDB key is set", async () => {
     useAppStore.setState({ settings: { tmdb_api_key: "k" } as never });
-    let featuredTypes: number[] | null | undefined;
+    const featuredTypes: (number[] | null | undefined)[] = [];
+    const entry = (id: number, name: string, media_type: MediaType) => ({
+      channel: { ...live, id, name, title: name, media_type },
+      rank: 1, backdrop: null, logo: null, overview: null, rating: null, year: null, genres: [],
+    });
     vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
       if (cmd === "featured") {
-        featuredTypes = (args as { filters: Filters }).filters.media_types;
-        return [
-          { channel: { ...live, id: 50, name: "Verity", title: "Verity", media_type: MediaType.Movie }, rank: 1, backdrop: null, logo: null, overview: null, rating: null, year: null, genres: [] },
-        ];
+        const types = (args as { filters: Filters }).filters.media_types;
+        featuredTypes.push(types);
+        return types?.[0] === MediaType.Serie ? [entry(51, "Lasso", MediaType.Serie)] : [entry(50, "Verity", MediaType.Movie)];
       }
       return cmd === "search" || cmd === "trending" ? [] : undefined;
     });
     renderHome();
     expect(await screen.findByRole("heading", { name: "Verity" })).toBeInTheDocument();
-    expect(screen.getByText("N°1 cette semaine")).toBeInTheDocument();
-    expect(featuredTypes).toEqual([MediaType.Movie, MediaType.Serie]);
+    expect(screen.getByRole("heading", { name: "Lasso" })).toBeInTheDocument();
+    expect(screen.getByText("N°1 des films cette semaine")).toBeInTheDocument();
+    expect(screen.getByText("N°1 des séries cette semaine")).toBeInTheDocument();
+    expect(featuredTypes).toEqual(expect.arrayContaining([[MediaType.Movie], [MediaType.Serie]]));
   });
 
   it("falls back to live history for the live row", async () => {

@@ -6,7 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import { api } from "@/api/commands";
 import { MediaType, SortType, ViewType, type Channel, type Filters } from "@/api/types";
 import { Hero } from "@/components/media/Hero";
-import { Billboard } from "@/features/browse/Billboard";
+import { BillboardSkeleton, SplitBillboard } from "@/features/browse/Billboard";
 import { LandscapeCard } from "@/components/media/LandscapeCard";
 import { LiveTile } from "@/components/media/LiveTile";
 import { MediaRow } from "@/components/media/MediaRow";
@@ -38,7 +38,7 @@ const NAMES = Object.keys(QUERIES) as QueryName[];
 
 const EMPTY: Channel[] = [];
 
-/** Filters of a trending row: grouped versions, like the movies/series grid */
+/** Filters of the banner's tops: grouped versions, like the movies/series grid */
 function trendingFilters(sourceIds: number[], type: MediaType | MediaType[], country: string | null, preferred: string | null): Filters {
   return {
     query: null,
@@ -71,35 +71,28 @@ export function HomePage() {
   const hasTmdbKey = useAppStore((s) => !!s.settings?.tmdb_api_key);
   const [picker, setPicker] = useState<{ card: Channel; filters: Filters; open: boolean } | null>(null);
 
-  // The week's TMDB trends found in the catalogue; without a key (null) or a match, the rows below
-  // fall back to the provider's first titles
+  // The week's TMDB trends found in the catalogue, shown in the banner
   const trendFilters = useMemo(
     () => ({
       movies: trendingFilters(sourceIds, MediaType.Movie, defaultCountry, preferred),
       series: trendingFilters(sourceIds, MediaType.Serie, defaultCountry, preferred),
-      // Billboard: movies and series together
-      both: trendingFilters(sourceIds, [MediaType.Movie, MediaType.Serie], defaultCountry, preferred),
     }),
     [sourceIds, defaultCountry, preferred],
   );
-  const trendOptions = (f: Filters) => ({
-    queryKey: ["home", "trending", f],
-    queryFn: () => api.trending(f),
+  // Billboard: top films on the left, top series on the right
+  const featuredOptions = (f: Filters) => ({
+    // Not under "home": its items are not channel lists the card patches could touch
+    queryKey: ["featured", "home", f],
+    queryFn: () => api.featured(f),
     enabled: hasTmdbKey && sourceIds.length > 0,
     staleTime: 30 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
-  const trendingMovies = useQuery(trendOptions(trendFilters.movies)).data ?? null;
-  const trendingSeries = useQuery(trendOptions(trendFilters.series)).data ?? null;
-  const billboard =
-    useQuery({
-      // Not under "home": its items are not channel lists the card patches could touch
-      queryKey: ["featured", "home", trendFilters.both],
-      queryFn: () => api.featured(trendFilters.both),
-      enabled: hasTmdbKey && sourceIds.length > 0,
-      staleTime: 30 * 60 * 1000,
-      refetchOnWindowFocus: false,
-    }).data ?? [];
+  const topMovies = useQuery(featuredOptions(trendFilters.movies));
+  const topSeries = useQuery(featuredOptions(trendFilters.series));
+  const billboardLoading = topMovies.isLoading || topSeries.isLoading;
+  const billboard = { movies: topMovies.data ?? [], series: topSeries.data ?? [] };
+  const hasBillboard = billboard.movies.length > 0 || billboard.series.length > 0;
   const { activate } = useActivateChannel();
 
   const results = useQueries({
@@ -142,7 +135,7 @@ export function HomePage() {
   const nowPlaying = useNowPlaying(liveRow, new Set(xtreamIds));
 
   // Without a hero the content would sit under the fixed, transparent nav: ask TopNav for an opaque background.
-  const hasHero = featured != null || billboard.length > 0;
+  const hasHero = featured != null || hasBillboard || billboardLoading;
   useEffect(() => {
     if (hasHero) return;
     document.body.dataset.navSolid = "";
@@ -163,11 +156,17 @@ export function HomePage() {
 
   return (
     <div className="pb-12">
-      {billboard.length > 0 ? (
-        <Billboard
-          mixed
-          items={billboard}
-          onPlay={(c) => ((c.versions ?? 0) > 1 ? setPicker({ card: c, filters: trendFilters.both, open: true }) : void activate(c))}
+      {billboardLoading ? (
+        <BillboardSkeleton split />
+      ) : hasBillboard ? (
+        <SplitBillboard
+          movies={billboard.movies}
+          series={billboard.series}
+          onPlay={(c) => {
+            if ((c.versions ?? 0) <= 1) return void activate(c);
+            const filters = c.media_type === MediaType.Serie ? trendFilters.series : trendFilters.movies;
+            setPicker({ card: c, filters, open: true });
+          }}
           onToggleList={(c) => void toggleList(c)}
         />
       ) : featured ? (
@@ -247,36 +246,26 @@ export function HomePage() {
         </MediaRow>
       )}
 
-      {trendingMovies && trendingMovies.length > 0 ? (
-        <TrendingRow title="Films tendance cette semaine" seeAllHref="/movies" channels={trendingMovies} onOpen={(c) => (
-          (c.versions ?? 0) > 1 ? setPicker({ card: c, filters: trendFilters.movies, open: true }) : void activate(c)
-        )} />
-      ) : (
-        rows.movies.length > 0 && (
-          <MediaRow title="Films" seeAllHref="/movies">
-            {rows.movies.map((c) => (
-              <ChannelActionMenu key={c.id} channel={c} view={ViewType.All}>
-                {(menu) => <PosterCard channel={c} menu={menu} onActivate={() => void activate(c)} />}
-              </ChannelActionMenu>
-            ))}
-          </MediaRow>
-        )
+      {/* The banner already shows the week's top films and series: the provider's first titles only
+          fill in for a side the banner has nothing for (no TMDB key, or no match in the catalogue) */}
+      {!billboardLoading && billboard.movies.length === 0 && rows.movies.length > 0 && (
+        <MediaRow title="Films" seeAllHref="/movies">
+          {rows.movies.map((c) => (
+            <ChannelActionMenu key={c.id} channel={c} view={ViewType.All}>
+              {(menu) => <PosterCard channel={c} menu={menu} onActivate={() => void activate(c)} />}
+            </ChannelActionMenu>
+          ))}
+        </MediaRow>
       )}
 
-      {trendingSeries && trendingSeries.length > 0 ? (
-        <TrendingRow title="Séries tendance cette semaine" seeAllHref="/series" channels={trendingSeries} onOpen={(c) => (
-          (c.versions ?? 0) > 1 ? setPicker({ card: c, filters: trendFilters.series, open: true }) : void activate(c)
-        )} />
-      ) : (
-        rows.series.length > 0 && (
-          <MediaRow title="Séries" seeAllHref="/series">
-            {rows.series.map((c) => (
-              <ChannelActionMenu key={c.id} channel={c} view={ViewType.All}>
-                {(menu) => <PosterCard channel={c} menu={menu} onActivate={() => void activate(c)} />}
-              </ChannelActionMenu>
-            ))}
-          </MediaRow>
-        )
+      {!billboardLoading && billboard.series.length === 0 && rows.series.length > 0 && (
+        <MediaRow title="Séries" seeAllHref="/series">
+          {rows.series.map((c) => (
+            <ChannelActionMenu key={c.id} channel={c} view={ViewType.All}>
+              {(menu) => <PosterCard channel={c} menu={menu} onActivate={() => void activate(c)} />}
+            </ChannelActionMenu>
+          ))}
+        </MediaRow>
       )}
 
       {picker && (
@@ -289,18 +278,5 @@ export function HomePage() {
         />
       )}
     </div>
-  );
-}
-
-/** TMDB order; a title with several versions opens the picker */
-function TrendingRow({ title, seeAllHref, channels, onOpen }: { title: string; seeAllHref: string; channels: Channel[]; onOpen: (c: Channel) => void }) {
-  return (
-    <MediaRow title={title} seeAllHref={seeAllHref}>
-      {channels.map((c) => (
-        <ChannelActionMenu key={c.id} channel={c} view={ViewType.All}>
-          {(menu) => <PosterCard channel={c} menu={menu} onActivate={() => onOpen(c)} />}
-        </ChannelActionMenu>
-      ))}
-    </MediaRow>
   );
 }

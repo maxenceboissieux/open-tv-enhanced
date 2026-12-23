@@ -335,7 +335,7 @@ async fn trending(filters: Filters) -> Result<Option<Vec<Channel>>, String> {
 /// without a TMDB key
 #[tauri::command(async)]
 async fn featured(filters: Filters) -> Result<Option<Vec<tmdb::Featured>>, String> {
-    tmdb::featured(filters, 5).await.map_err(map_err_frontend)
+    tmdb::featured(filters, 10).await.map_err(map_err_frontend)
 }
 
 #[tauri::command(async)]

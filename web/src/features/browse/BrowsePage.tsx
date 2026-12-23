@@ -24,7 +24,7 @@ import { useSearch } from "@/hooks/use-search";
 import { loadPageCountry, savePageCountry } from "@/lib/countries";
 import { reportError } from "@/lib/errors";
 import { useAppStore } from "@/store/app-store";
-import { Billboard } from "./Billboard";
+import { Billboard, BillboardSkeleton } from "./Billboard";
 import { Breadcrumbs } from "./Breadcrumbs";
 import { BrowseToolbar } from "./BrowseToolbar";
 import { MediaGrid } from "./MediaGrid";
@@ -212,8 +212,12 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
 
   return (
     <>
-    {billboardItems.length > 0 && (
-      <Billboard items={billboardItems} onPlay={openFeatured} onToggleList={(c) => void toggleFeaturedList(c)} />
+    {showBillboard && featured.isLoading ? (
+      <BillboardSkeleton />
+    ) : (
+      billboardItems.length > 0 && (
+        <Billboard items={billboardItems} onPlay={openFeatured} onToggleList={(c) => void toggleFeaturedList(c)} />
+      )
     )}
     <div className="flex flex-col gap-5 px-6 py-6">
       <Breadcrumbs title={title} parent={parent} showBack={parent !== undefined || kind === "search"} />

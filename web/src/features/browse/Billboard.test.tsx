@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { MediaType, type Channel, type Featured } from "@/api/types";
-import { Billboard } from "./Billboard";
+import { Billboard, SplitBillboard } from "./Billboard";
 
 const item = (id: number, title: string, extra: Partial<Featured> = {}): Featured => ({
   channel: { id, name: title, title, url: "u", group: null, image: null, media_type: MediaType.Movie, favorite: false, hidden: false, versions: 3 } as Channel,
@@ -34,5 +34,31 @@ describe("Billboard", () => {
     render(<Billboard items={[item(1, "Hope", { logo: "http://x/logo.png" })]} onPlay={vi.fn()} onToggleList={vi.fn()} />);
     expect(screen.getByRole("img", { name: "Hope" })).toHaveAttribute("src", "http://x/logo.png");
     expect(screen.queryByRole("tablist")).toBeNull();
+  });
+
+  it("steps the films and the series through their ranks together", () => {
+    vi.useFakeTimers();
+    try {
+      const serie = (id: number, title: string) => {
+        const it = item(id, title);
+        return { ...it, rank: id - 10, channel: { ...it.channel, media_type: MediaType.Serie } };
+      };
+      render(
+        <SplitBillboard
+          movies={[item(1, "Hope"), item(2, "Obsession")]}
+          series={[serie(11, "Lasso"), serie(12, "Severance")]}
+          onPlay={vi.fn()}
+          onToggleList={vi.fn()}
+        />,
+      );
+      expect(screen.getByRole("heading", { name: "Hope" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Lasso" })).toBeInTheDocument();
+      act(() => void vi.advanceTimersByTime(8000));
+      expect(screen.getByRole("heading", { name: "Obsession" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Severance" })).toBeInTheDocument();
+      expect(screen.getByText("N°2 des séries cette semaine")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
