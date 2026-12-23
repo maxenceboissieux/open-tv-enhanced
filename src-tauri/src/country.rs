@@ -1,6 +1,7 @@
 //! Country filter: providers tag categories with a country-ish prefix (`|FR| ✪ CANAL+`,
-//! `FR: TF1`, `[UK] SPORTS`). The prefix is read from the group name at query time; there
-//! are only a few thousand groups, so no stored column is needed.
+//! `FR: TF1`, `[UK] SPORTS`) or start them with the country spelled out (`FRANCE SÉRIES`).
+//! It is read from the group name at query time; there are only a few thousand groups, so no
+//! stored column is needed.
 
 use crate::sql::{generate_placeholders, to_to_sql};
 use anyhow::Result;
@@ -19,7 +20,62 @@ pub struct CountryCount {
 
 const DELIMITED_MAX: usize = 4;
 
-/// Prefix code of a category name, uppercased, or None when the name carries none
+/// First word of a category name -> the code providers put in their prefixes for it.
+/// Includes the languages, local spellings and typos seen in real catalogues
+const SPELLED_OUT: &[(&str, &[&str])] = &[
+    ("AL", &["ALBANIA", "ALBANIAN"]),
+    ("AT", &["AUSTRIA"]),
+    ("AU", &["AUSTRALIA"]),
+    ("BE", &["BELGIUM", "BELGIQUE"]),
+    ("BG", &["BULGARIA", "BULGARIAN", "BULGARIYA"]),
+    ("BR", &["BRAZIL", "BRASIL"]),
+    ("CA", &["CANADA", "QUÉBEC", "QUEBEC"]),
+    ("CH", &["SWITZERLAND", "SUISSE"]),
+    ("CN", &["CHINA", "CHINESE"]),
+    ("DE", &["GERMANY", "GERMAN", "DEUTSCHLAND", "DEUTSCH", "ALLEMAGNE"]),
+    ("DK", &["DENMARK", "DANMARK", "DANISH", "DANSK", "DANSKE"]),
+    ("EN", &["ENGLISH"]),
+    ("ES", &["SPAIN", "SPANISH", "ESPAÑA", "ESPANA", "ESPAGNE"]),
+    ("FI", &["FINLAND", "FINNISH", "SUOMI", "SUOMEN"]),
+    ("FR", &["FRANCE", "FRENCH", "FRANÇAIS", "FRANCAIS"]),
+    ("GR", &["GREECE", "GREEK"]),
+    ("HU", &["HUNGARY", "HUNGARIAN"]),
+    ("IL", &["ISRAEL", "HEBREW"]),
+    ("IN", &["INDIA", "INDIAN", "HINDI"]),
+    ("IR", &["IRAN", "PERSIAN"]),
+    ("IS", &["ICELAND", "ÍSLANDS", "ÍSLAND"]),
+    ("IT", &["ITALY", "ITALIAN", "ITALIA", "ITALIE"]),
+    ("JP", &["JAPAN", "JAPANESE"]),
+    ("KR", &["KOREA", "KOREAN"]),
+    ("KU", &["KURDISH"]),
+    ("LA", &["LATINO"]),
+    ("MT", &["MALTA"]),
+    ("NL", &["NETHERLANDS", "NEDERLAND", "DUTCH"]),
+    ("NO", &["NORWAY", "NORWEGIAN", "NORGE", "NORSK"]),
+    ("PH", &["PHILIPPINES"]),
+    ("PK", &["PAKISTAN"]),
+    ("PL", &["POLAND", "POLISH", "POLSKA"]),
+    ("PT", &["PORTUGAL"]),
+    ("RO", &["ROMANIA", "ROMANIAN"]),
+    ("RU", &["RUSSIA", "RUSSIAN", "RUSSAIN"]),
+    ("SE", &["SWEDEN", "SWEDISH", "SVERIGE", "SVENSK", "SVENSKA"]),
+    ("SO", &["SOMALIA"]),
+    ("TR", &["TURKEY", "TURKISH", "TURKSIH", "TÜRKIYE", "TURKIYE"]),
+    ("US", &["USA"]),
+];
+
+/// Code of a country spelled out as the first whole word (`FRANCE SÉRIES`, `Germany: Kinder`)
+fn spelled_out(name: &str) -> Option<String> {
+    let word: String = name.chars().take_while(|c| c.is_alphabetic()).collect();
+    let word = word.to_uppercase();
+    SPELLED_OUT
+        .iter()
+        .find(|(_, words)| words.contains(&word.as_str()))
+        .map(|(code, _)| code.to_string())
+}
+
+/// Country code of a category name, uppercased, from its prefix or its first word;
+/// None when the name carries neither
 pub fn country_code(group_name: &str) -> Option<String> {
     let name = group_name.trim_start();
     let mut chars = name.chars();
@@ -39,6 +95,10 @@ pub fn country_code(group_name: &str) -> Option<String> {
             && inner.chars().any(|c| c.is_ascii_alphabetic());
         return valid.then(|| inner.to_ascii_uppercase());
     }
+    bare_prefix(name).or_else(|| spelled_out(name))
+}
+
+fn bare_prefix(name: &str) -> Option<String> {
     // Bare forms (`FR: x`, `FR | x`, `FR - x`): uppercase letters only, so names such as
     // `TF1 - x` or `Les - x` are not mistaken for a prefix
     let word_len = name.chars().take_while(|c| c.is_ascii_uppercase()).count();
@@ -183,7 +243,6 @@ mod tests {
         assert_eq!(country_code("Sport"), None);
         assert_eq!(country_code("TF1 - Info"), None);
         assert_eq!(country_code("Les - Films"), None);
-        assert_eq!(country_code("FRANCE: TF1"), None);
         assert_eq!(country_code("US-Sports"), None);
         assert_eq!(country_code("|| x"), None);
         assert_eq!(country_code("|12| x"), None);
@@ -191,6 +250,31 @@ mod tests {
         assert_eq!(country_code("|FR x"), None);
         assert_eq!(country_code("┃"), None);
         assert_eq!(country_code(""), None);
+    }
+
+    #[test]
+    fn reads_countries_spelled_out() {
+        for (name, code) in [
+            ("FRANCE SÉRIES", "FR"),
+            ("FRANCE NETFLIX 2025", "FR"),
+            ("FRANCE: TF1", "FR"),
+            ("France", "FR"),
+            ("GERMANY SERIE ⁴ᴷ ³⁸⁴⁰ᴾ", "DE"),
+            ("ESPAÑA NETFLIX", "ES"),
+            ("ÍSLANDS SERIES", "IS"),
+            ("DANSKE FILM", "DK"),
+            ("QUÉBEC SERIES", "CA"),
+            ("BELGIUM SERIES (FR)", "BE"),
+            ("ENGLISH SERIES (TR)", "EN"),
+        ] {
+            assert_eq!(country_code(name).as_deref(), Some(code), "{name}");
+        }
+        // A prefix wins over the words after it
+        assert_eq!(country_code("|FR| ITALY").as_deref(), Some("FR"));
+        // Whole first word only
+        for name in ["NETFLIX SERIES", "INDIANA JONES", "SOUTH AFRICA SERIES", "VIAPLAY POLSKA SERIA", "NORDIC NETFLIX", "مسلسلات"] {
+            assert_eq!(country_code(name), None, "{name}");
+        }
     }
 
     fn db() -> Connection {
