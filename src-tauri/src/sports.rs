@@ -5,15 +5,16 @@
 //! kick-off, then by looking for an event channel named after the match.
 
 use crate::{
-    country, media_type, source_type, sql,
+    country, log::log, media_type, source_type, sql,
     types::{Channel, Source},
     utils::http_client_builder,
     xtream::{self, Listing},
 };
-use anyhow::{Context, Result};
-use chrono::{DateTime, Duration as ChronoDuration, Local, NaiveDateTime, TimeZone, Utc};
+use anyhow::{Result, bail};
+use chrono::{DateTime, Duration as ChronoDuration, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use futures::{StreamExt, stream};
 use regex::Regex;
+use reqwest::{StatusCode, header::RETRY_AFTER};
 use rusqlite::params_from_iter;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -25,14 +26,25 @@ use std::{
     time::{Duration, Instant},
 };
 
+const UNREACHABLE: &str = "Calendrier sportif injoignable";
 const API: &str = "https://sportscore.com/api/v1/fixtures/";
 /// A competition's day is asked again often while one of its matches runs, seldom otherwise
 const LIVE_TTL: Duration = Duration::from_secs(2 * 60);
 const FIXTURES_TTL: Duration = Duration::from_secs(30 * 60);
+/// Days beyond the coming hours move little
+const NEXT_TTL: Duration = Duration::from_secs(6 * 3600);
 const GUIDE_TTL: Duration = Duration::from_secs(30 * 60);
 /// A station the provider has no guide for is not asked again for a while
 const NO_GUIDE_TTL: Duration = Duration::from_secs(6 * 3600);
-const PARALLEL: usize = 6;
+const PARALLEL: usize = 4;
+/// The calendar refuses requests past some sixty in a burst: they leave spaced out, and a
+/// refused one is sent again after a pause
+const SPACING: Duration = Duration::from_millis(60);
+const CALENDAR_ATTEMPTS: u32 = 4;
+const REFUSED_PAUSE: Duration = Duration::from_secs(2);
+const MAX_PAUSE: Duration = Duration::from_secs(10);
+/// Days looked through for the next matches when none is close
+const NEXT_DAYS: usize = 14;
 /// Providers drop requests sent too many at a time
 const PROVIDER_PARALLEL: usize = 2;
 const THROTTLE_PAUSE: Duration = Duration::from_secs(2);
@@ -97,6 +109,8 @@ pub struct SportsBoard {
     pub events: Vec<SportEvent>,
     /// Guides are still being read: channels may be missing, ask again shortly
     pub pending: bool,
+    /// Nothing in the coming hours: these are the next matches, days away
+    pub upcoming: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -712,6 +726,26 @@ fn to_fixture(m: ApiMatch, competition: usize) -> Option<Fixture> {
     })
 }
 
+/// `pause` grows with each refusal, unless the calendar says how long to wait
+async fn get_day(client: &reqwest::Client, url: reqwest::Url, pause: Duration) -> Result<ApiDay> {
+    let mut attempt = 1;
+    loop {
+        let response = client.get(url.clone()).send().await?;
+        let status = response.status();
+        let refused = status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error();
+        if !refused || attempt == CALENDAR_ATTEMPTS {
+            return Ok(response.error_for_status()?.json().await?);
+        }
+        let asked = response
+            .headers()
+            .get(RETRY_AFTER)
+            .and_then(|v| v.to_str().ok()?.trim().parse().ok())
+            .map(Duration::from_secs);
+        tokio::time::sleep(asked.unwrap_or(pause * attempt).min(MAX_PAUSE)).await;
+        attempt += 1;
+    }
+}
+
 async fn fetch_day(client: reqwest::Client, competition: usize, date: String) -> Result<Vec<Fixture>> {
     let url = reqwest::Url::parse_with_params(
         API,
@@ -722,30 +756,27 @@ async fn fetch_day(client: reqwest::Client, competition: usize, date: String) ->
             ("limit", "200"),
         ],
     )?;
-    let day: ApiDay = client
-        .get(url)
-        .send()
+    Ok(get_day(&client, url, REFUSED_PAUSE)
         .await?
-        .error_for_status()?
-        .json()
-        .await?;
-    Ok(day
         .matches
         .into_iter()
         .filter_map(|m| to_fixture(m, competition))
         .collect())
 }
 
-/// Fixtures of the UTC days the window touches, every competition
-async fn fixtures(now: DateTime<Utc>) -> Result<Vec<Fixture>> {
-    let ts = now.timestamp();
-    let first = (now - ChronoDuration::seconds(PAST_SECONDS)).date_naive();
-    let last = (now + ChronoDuration::seconds(AHEAD_SECONDS)).date_naive();
-    let dates: Vec<String> = first
+/// UTC days from `first`
+fn dates_from(first: NaiveDate, count: usize) -> Vec<String> {
+    first
         .iter_days()
-        .take_while(|d| *d <= last)
+        .take(count)
         .map(|d| d.format("%Y-%m-%d").to_string())
-        .collect();
+        .collect()
+}
+
+/// Fixtures of these UTC days for every competition, and how many answers are missing
+async fn fixtures(now: DateTime<Utc>, dates: &[String], ttl: Duration) -> Result<(Vec<Fixture>, usize)> {
+    let ts = now.timestamp();
+    let today = (now - ChronoDuration::seconds(PAST_SECONDS)).format("%Y-%m-%d").to_string();
     let running = |day: &[Fixture]| {
         day.iter()
             .any(|f| f.status != "finished" && f.start <= ts && ts < f.start + PAST_SECONDS)
@@ -754,12 +785,13 @@ async fn fixtures(now: DateTime<Utc>) -> Result<Vec<Fixture>> {
     let mut keys = Vec::new();
     {
         let mut cache = FIXTURES.lock().unwrap();
-        cache.retain(|(_, date), _| dates.contains(date));
-        for c in 0..COMPETITIONS.len() {
-            for date in &dates {
+        cache.retain(|(_, date), _| *date >= today);
+        // Soonest day first: it is the one worth having if the calendar refuses the rest
+        for date in dates {
+            for c in 0..COMPETITIONS.len() {
                 let key = (c, date.clone());
                 match cache.get(&key) {
-                    Some((at, day)) if at.elapsed() < if running(day) { LIVE_TTL } else { FIXTURES_TTL } => {
+                    Some((at, day)) if at.elapsed() < if running(day) { LIVE_TTL } else { ttl } => {
                         list.extend(day.iter().cloned())
                     }
                     _ => keys.push(key),
@@ -774,17 +806,19 @@ async fn fixtures(now: DateTime<Utc>) -> Result<Vec<Fixture>> {
     // Futures built up front: a stream mapping over borrowed items does not type-check
     // inside a tauri command
     let mut jobs = Vec::new();
-    for (c, date) in &keys {
+    let begin = tokio::time::Instant::now();
+    for (i, (c, date)) in keys.iter().enumerate() {
         let (client, c, date) = (client.clone(), *c, date.clone());
-        jobs.push(async move { ((c, date.clone()), fetch_day(client, c, date).await) });
+        jobs.push(async move {
+            tokio::time::sleep_until(begin + SPACING * i as u32).await;
+            ((c, date.clone()), fetch_day(client, c, date).await)
+        });
     }
-    let asked = jobs.len();
     let results: Vec<((usize, String), Result<Vec<Fixture>>)> = stream::iter(jobs)
         .buffer_unordered(PARALLEL)
         .collect()
         .await;
     let mut failed = 0;
-    let mut last_error = None;
     let mut cache = FIXTURES.lock().unwrap();
     for (key, result) in results {
         match result {
@@ -792,22 +826,48 @@ async fn fixtures(now: DateTime<Utc>) -> Result<Vec<Fixture>> {
                 list.extend(day.iter().cloned());
                 cache.insert(key, (Instant::now(), day));
             }
-            Err(e) => {
-                failed += 1;
-                last_error = Some(e);
-                // The last answer is better than none
-                if let Some((_, day)) = cache.get(&key) {
-                    list.extend(day.iter().cloned());
+            // The last answer is better than none
+            Err(e) => match cache.get(&key) {
+                Some((_, day)) => list.extend(day.iter().cloned()),
+                None => {
+                    failed += 1;
+                    log(format!("Football calendar, {} {}: {e:?}", COMPETITIONS[key.0].slug, key.1));
                 }
-            }
+            },
         }
-    }
-    if list.is_empty() && failed > 0 && failed == asked {
-        return Err(last_error.unwrap()).context("Calendrier sportif injoignable");
     }
     list.sort_by(|a, b| a.start.cmp(&b.start).then_with(|| a.id.cmp(&b.id)));
     list.dedup_by(|a, b| a.id == b.id);
-    Ok(list)
+    Ok((list, failed))
+}
+
+/// The first day with matches after the coming hours, one day at a time to spare the calendar
+async fn next_fixtures(now: DateTime<Utc>) -> Result<Vec<Fixture>> {
+    let ahead = now + ChronoDuration::seconds(AHEAD_SECONDS);
+    for date in dates_from(ahead.date_naive(), NEXT_DAYS) {
+        let (mut list, failed) = fixtures(now, &[date], NEXT_TTL).await?;
+        list.retain(|f| f.status != "finished" && f.start > ahead.timestamp());
+        if !list.is_empty() {
+            return Ok(list);
+        }
+        if failed > 0 {
+            bail!(UNREACHABLE);
+        }
+    }
+    Ok(Vec::new())
+}
+
+/// Matches of the lesser competitions are left out while no channel airs them, unless that
+/// leaves nothing to show. Each event comes with whether it is listed in any case.
+fn displayed(events: Vec<(SportEvent, bool)>) -> Vec<SportEvent> {
+    let listed = |(event, always): &(SportEvent, bool)| *always || event.channel.is_some();
+    let any = events.iter().any(listed);
+    events
+        .into_iter()
+        .filter(|e| !any || listed(e))
+        .map(|(event, _)| event)
+        .take(MAX_EVENTS)
+        .collect()
 }
 
 // ---------------------------------------------------------------- provider side
@@ -967,8 +1027,11 @@ fn airing<'a>(
 pub async fn events(source_ids: Vec<i64>, country: Option<String>) -> Result<SportsBoard> {
     let now = Utc::now();
     let ts = now.timestamp();
-    let wanted: Vec<Fixture> = fixtures(now)
-        .await?
+    let first = (now - ChronoDuration::seconds(PAST_SECONDS)).date_naive();
+    let last = (now + ChronoDuration::seconds(AHEAD_SECONDS)).date_naive();
+    let dates = dates_from(first, (last - first).num_days() as usize + 1);
+    let (list, failed) = fixtures(now, &dates, FIXTURES_TTL).await?;
+    let mut wanted: Vec<Fixture> = list
         .into_iter()
         .filter(|f| {
             f.status != "finished"
@@ -976,8 +1039,16 @@ pub async fn events(source_ids: Vec<i64>, country: Option<String>) -> Result<Spo
                 && (f.start >= ts - PAST_SECONDS || f.status == "live")
         })
         .collect();
-    if wanted.is_empty() {
-        return Ok(SportsBoard::default());
+    let upcoming = wanted.is_empty();
+    if upcoming {
+        // "No match" is only said when every competition answered
+        if failed > 0 {
+            bail!(UNREACHABLE);
+        }
+        wanted = next_fixtures(now).await?;
+        if wanted.is_empty() {
+            return Ok(SportsBoard::default());
+        }
     }
     let code = country.as_deref().filter(|c| !c.is_empty());
     let stations = group_stations(live_channels(&source_ids, code, STATION_LIKES)?, code);
@@ -987,19 +1058,17 @@ pub async fn events(source_ids: Vec<i64>, country: Option<String>) -> Result<Spo
         .collect();
     let (guides, pending) = guides(&stations);
 
-    let mut list: Vec<SportEvent> = wanted
+    let list: Vec<(SportEvent, bool)> = wanted
         .into_iter()
-        .filter_map(|f| {
+        .map(|f| {
             let (home, away) = (team(&f.home), team(&f.away));
             let channel = airing(&stations, &guides, &home, &away, f.start)
                 .or_else(|| event_channel(&named, &home, &away, f.start))
                 .cloned();
             let france = [&home, &away].iter().any(|t| t.aliases[0] == "france");
-            if channel.is_none() && !COMPETITIONS[f.competition].always && !france {
-                return None;
-            }
+            let always = COMPETITIONS[f.competition].always || france;
             let live = f.status == "live" || (f.start <= ts && ts < f.start + MATCH_SECONDS);
-            Some(SportEvent {
+            let event = SportEvent {
                 id: f.id,
                 home: home.display,
                 away: away.display,
@@ -1012,13 +1081,14 @@ pub async fn events(source_ids: Vec<i64>, country: Option<String>) -> Result<Spo
                 live,
                 status_text: f.status_text.filter(|_| f.status == "live"),
                 channel,
-            })
+            };
+            (event, always)
         })
         .collect();
-    list.truncate(MAX_EVENTS);
     Ok(SportsBoard {
-        events: list,
+        events: displayed(list),
         pending,
+        upcoming,
     })
 }
 
@@ -1208,6 +1278,92 @@ mod tests {
         // Over
         assert_eq!(find("Lyon", "Marseille", kick), None);
         assert_eq!(find("France", "Belgium", kick), Some(2));
+    }
+
+    #[test]
+    fn hides_unaired_lesser_matches_unless_nothing_else() {
+        let event = |id: &str, channel: Option<Channel>| SportEvent {
+            id: id.to_string(),
+            home: "A".into(),
+            away: "B".into(),
+            home_logo: None,
+            away_logo: None,
+            home_score: None,
+            away_score: None,
+            competition: "Premier League".into(),
+            start: 0,
+            live: false,
+            status_text: None,
+            channel,
+        };
+        let ids = |list: Vec<(SportEvent, bool)>| -> Vec<String> {
+            displayed(list).into_iter().map(|e| e.id).collect()
+        };
+        let aired = || event("aired", Some(channel(1, "TF1")));
+        assert_eq!(ids(vec![(event("a", None), false), (aired(), false), (event("b", None), true)]), ["aired", "b"]);
+        assert_eq!(ids(vec![(event("a", None), false), (event("b", None), false)]), ["a", "b"]);
+        assert!(ids(vec![]).is_empty());
+    }
+
+    #[test]
+    fn lists_days_across_months() {
+        let first = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        assert_eq!(dates_from(first, 3), ["2026-12-30", "2026-12-31", "2027-01-01"]);
+    }
+
+    /// Answers 429 `refusals` times, then an empty day; counts the requests
+    async fn busy_calendar(refusals: usize) -> (reqwest::Url, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = reqwest::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = hits.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let n = counter.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                let status = if n < refusals { "429 Too Many Requests" } else { "200 OK" };
+                let body = r#"{"matches":[]}"#;
+                let answer = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = sock.write_all(answer.as_bytes()).await;
+                let _ = sock.shutdown().await;
+            }
+        });
+        (url, hits)
+    }
+
+    #[tokio::test]
+    async fn asks_again_when_the_calendar_refuses() {
+        let pause = Duration::from_millis(5);
+        let client = reqwest::Client::new();
+        let (url, hits) = busy_calendar(2).await;
+        assert!(get_day(&client, url, pause).await.unwrap().matches.is_empty());
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
+        let (url, hits) = busy_calendar(usize::MAX).await;
+        assert!(get_day(&client, url, pause).await.is_err());
+        assert_eq!(hits.load(Ordering::SeqCst), CALENDAR_ATTEMPTS as usize);
+    }
+
+    /// Reads the app's database, calls the calendar and the provider:
+    /// `cargo test --lib real_board -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn real_board() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            for _ in 0..2 {
+                let begin = Instant::now();
+                let board = events(vec![1], Some("FR".into())).await.unwrap();
+                println!("{:?} upcoming={} pending={}", begin.elapsed(), board.upcoming, board.pending);
+                for e in &board.events {
+                    println!("  {} | {} - {} | {} | {:?}", e.competition, e.home, e.away,
+                        Local.timestamp_opt(e.start, 0).unwrap(), e.channel.as_ref().map(|c| &c.name));
+                }
+                tokio::time::sleep(Duration::from_secs(12)).await;
+            }
+        });
     }
 
     #[test]

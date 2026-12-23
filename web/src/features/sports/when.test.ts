@@ -18,4 +18,8 @@ describe("kickoffLabel", () => {
   it("names the weekday beyond", () => {
     expect(kickoffLabel(at(2026, 11, 13, 21, 0), now)).toBe("ven. 21:00");
   });
+
+  it("adds the date from three days on", () => {
+    expect(kickoffLabel(at(2026, 12, 26, 13, 30), new Date(2026, 11, 23, 12, 0))).toBe("sam. 26 déc. 13:30");
+  });
 });

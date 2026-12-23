@@ -146,6 +146,8 @@ export interface SportsBoard {
   events: SportEvent[];
   /** Guides are still being read: channels may be missing, ask again shortly */
   pending: boolean;
+  /** Nothing in the coming hours: these are the next matches, days away */
+  upcoming: boolean;
 }
 
 /** A trending title of the catalogue with what the billboard shows of it */

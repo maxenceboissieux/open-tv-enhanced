@@ -36,7 +36,10 @@ function TeamLine({ name, logo, score }: { name: string; logo: string | null; sc
   );
 }
 
-function EventBody({ event }: { event: SportEvent }) {
+/** Days ahead the guide often stops before the match: that is not a channel gone missing */
+const noChannel = (upcoming: boolean) => (upcoming ? "Chaîne pas encore connue" : "Chaîne non trouvée");
+
+function EventBody({ event, upcoming }: { event: SportEvent; upcoming: boolean }) {
   const channel = event.channel ? cleanDisplayName(event.channel.name, true) : null;
   return (
     <>
@@ -57,19 +60,19 @@ function EventBody({ event }: { event: SportEvent }) {
       </div>
       <div className="mt-auto flex items-center gap-1.5 text-xs text-zinc-400">
         <Tv aria-hidden className="size-3.5 shrink-0" />
-        <span className="truncate">{channel ?? "Chaîne non trouvée"}</span>
+        <span className="truncate">{channel ?? noChannel(upcoming)}</span>
       </div>
     </>
   );
 }
 
-function EventCard({ event, onPlay }: { event: SportEvent; onPlay: (channel: Channel) => void }) {
+function EventCard({ event, upcoming, onPlay }: { event: SportEvent; upcoming: boolean; onPlay: (channel: Channel) => void }) {
   const match = `${event.home} – ${event.away}`;
   const channel = event.channel;
   if (!channel) {
     return (
-      <div aria-label={`${match}, chaîne non trouvée`} className={cn(CARD, "opacity-55")}>
-        <EventBody event={event} />
+      <div role="group" aria-label={`${match}, ${noChannel(upcoming).toLowerCase()}`} className={cn(CARD, !upcoming && "opacity-55")}>
+        <EventBody event={event} upcoming={upcoming} />
       </div>
     );
   }
@@ -79,7 +82,7 @@ function EventCard({ event, onPlay }: { event: SportEvent; onPlay: (channel: Cha
       label={`${match}, ${event.live ? "en direct" : kickoffLabel(event.start)}, sur ${cleanDisplayName(channel.name, true)}`}
       className={CARD}
     >
-      <EventBody event={event} />
+      <EventBody event={event} upcoming={upcoming} />
     </Interactive>
   );
 }
@@ -91,7 +94,10 @@ interface SportsRowProps {
   onPlay: (channel: Channel) => void;
 }
 
-/** The coming football matches, each sending to the channel that airs it. */
+/**
+ * The coming football matches, each sending to the channel that airs it. With none close, the next
+ * ones; an empty or unreachable calendar is said rather than hidden.
+ */
 export function SportsRow({ sourceIds, country, onPlay }: SportsRowProps) {
   const board = useQuery({
     queryKey: ["sports", sourceIds, country],
@@ -104,7 +110,9 @@ export function SportsRow({ sourceIds, country, onPlay }: SportsRowProps) {
     retry: 0,
   });
   const events = board.data?.events ?? [];
-  if (!board.isLoading && events.length === 0) return null;
+  const upcoming = board.data?.upcoming ?? false;
+  // Not asked yet (no source)
+  if (!board.isLoading && !board.data && !board.isError) return null;
 
   const credit = (
     <a
@@ -122,10 +130,16 @@ export function SportsRow({ sourceIds, country, onPlay }: SportsRowProps) {
   );
 
   return (
-    <MediaRow title="Football à la télé" subtitle="en direct et à venir" aside={credit}>
-      {board.isLoading
-        ? Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-[132px] w-[250px] rounded-[9px]" />)
-        : events.map((event) => <EventCard key={event.id} event={event} onPlay={onPlay} />)}
+    <MediaRow title="Football à la télé" subtitle={upcoming ? "prochains matchs" : "en direct et à venir"} aside={credit}>
+      {board.isLoading ? (
+        Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-[132px] w-[250px] rounded-[9px]" />)
+      ) : events.length > 0 ? (
+        events.map((event) => <EventCard key={event.id} event={event} upcoming={upcoming} onPlay={onPlay} />)
+      ) : (
+        <p role="status" className="py-1 text-sm text-zinc-400">
+          {board.data ? "Aucun match prévu dans les deux prochaines semaines." : "Calendrier des matchs indisponible pour le moment."}
+        </p>
+      )}
     </MediaRow>
   );
 }

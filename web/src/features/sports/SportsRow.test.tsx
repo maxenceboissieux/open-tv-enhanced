@@ -60,7 +60,7 @@ beforeEach(() => {
 
 describe("SportsRow", () => {
   it("lists a match with its competition, its channel, and plays that channel", async () => {
-    const { onPlay } = renderRow({ events: [event({})], pending: false });
+    const { onPlay } = renderRow({ events: [event({})], pending: false, upcoming: false });
     const card = await screen.findByRole("button", { name: /Italie – France.*sur TF1 HD/ });
     expect(card).toHaveTextContent("Ligue des nations");
     expect(card).toHaveTextContent("TF1 HD");
@@ -73,6 +73,7 @@ describe("SportsRow", () => {
     renderRow({
       events: [event({ live: true, start: Date.now() / 1000 - 1800, home_score: 1, away_score: 2 })],
       pending: false,
+      upcoming: false,
     });
     const card = await screen.findByRole("button", { name: /en direct/ });
     expect(card).toHaveTextContent("EN DIRECT");
@@ -81,24 +82,33 @@ describe("SportsRow", () => {
   });
 
   it("shows a match no channel was found for, without making it a button", async () => {
-    renderRow({ events: [event({ channel: null })], pending: false });
+    renderRow({ events: [event({ channel: null })], pending: false, upcoming: false });
     expect(await screen.findByLabelText("Italie – France, chaîne non trouvée")).toHaveTextContent("Chaîne non trouvée");
     expect(screen.queryByRole("button", { name: /Italie/ })).toBeNull();
   });
 
   it("credits the calendar with a link opened in the browser", async () => {
-    renderRow({ events: [event({})], pending: false });
+    renderRow({ events: [event({})], pending: false, upcoming: false });
     const link = await screen.findByRole("link", { name: "Données SportScore" });
     expect(link).toHaveAttribute("href", "https://sportscore.com/");
     fireEvent.click(link);
     expect(open).toHaveBeenCalledWith("https://sportscore.com/");
   });
 
-  it("takes no room without matches or when the calendar cannot be reached", async () => {
-    const empty = renderRow({ events: [], pending: false });
-    await waitFor(() => expect(empty.container).toBeEmptyDOMElement());
+  it("says the next matches are days away, with their date and no missing channel", async () => {
+    const start = Date.now() / 1000 + 5 * 86_400;
+    renderRow({ events: [event({ channel: null, start })], pending: false, upcoming: true });
+    const card = await screen.findByRole("group", { name: "Italie – France, chaîne pas encore connue" });
+    expect(card).toHaveTextContent(String(new Date(start * 1000).getDate()));
+    expect(card).toHaveTextContent("Chaîne pas encore connue");
+    expect(screen.getByText("prochains matchs")).toBeInTheDocument();
+  });
+
+  it("tells an empty calendar from one that cannot be reached", async () => {
+    const empty = renderRow({ events: [], pending: false, upcoming: false });
+    expect(await screen.findByRole("status")).toHaveTextContent("Aucun match prévu");
     empty.unmount();
-    const failed = renderRow(new Error("offline"));
-    await waitFor(() => expect(failed.container).toBeEmptyDOMElement());
+    renderRow(new Error("offline"));
+    expect(await screen.findByRole("status")).toHaveTextContent("Calendrier des matchs indisponible");
   });
 });
