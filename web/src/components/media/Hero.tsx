@@ -20,7 +20,7 @@ export function Hero({ channel, onPlay, onInfo, onToggleList }: HeroProps) {
   return (
     <section className="relative h-[420px] w-full overflow-hidden bg-[#12141c]">
       <MediaImage sources={images} name={channel.name} className="absolute inset-0 text-9xl opacity-60" />
-      <div className="absolute inset-0 bg-[linear-gradient(90deg,#0b0b0f_0,rgba(11,11,15,.6)_45%,transparent_75%),linear-gradient(0deg,#0b0b0f_0,transparent_40%)]" />
+      <div className="absolute inset-0 bg-[linear-gradient(90deg,#0b0b0f_0,rgba(11,11,15,.6)_45%,transparent_75%),linear-gradient(0deg,#0b0b0f_0,transparent_40%),linear-gradient(180deg,#000000bf_0,#00000059_50px,transparent_112px)]" />
       <div className="relative z-10 flex h-full max-w-xl flex-col justify-end gap-3 px-6 pb-12">
         <h2 className="text-5xl leading-none font-extrabold tracking-tight">{cleanDisplayName(channel.name, channel.media_type === MediaType.Livestream)}</h2>
         <div ref={actions} data-nav-section="" className="mt-2 flex gap-2">

@@ -33,7 +33,7 @@ export function LiveTile({ channel, programme, onActivate, menu, focused }: Live
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2.5">
           <div className="size-10 shrink-0 overflow-hidden rounded-[7px]">
-            <MediaImage sources={channelImages(channel)} name={channel.name} fit="contain" className="text-xs" />
+            <MediaImage sources={channelImages(channel)} name={channel.name} fit="contain" halo className="text-xs" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-bold">{name}</div>

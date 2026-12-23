@@ -26,7 +26,7 @@
   --destructive: #ef4444;
   --border: #23232c;
   --input: #23232c;
-  --ring: #e50914;
+  --ring: #d4d4d8;
 }
 
 @theme inline {
@@ -63,6 +63,13 @@
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
+  }
+  /* Tailwind v4 leaves buttons on the default cursor */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"],
+  a[href] {
+    cursor: pointer;
   }
 }
 

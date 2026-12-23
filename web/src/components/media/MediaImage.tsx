@@ -9,9 +9,15 @@ interface MediaImageProps {
   name: string;
   className?: string;
   fit?: "cover" | "contain";
+  /** Light outline following the image's alpha, so dark logos stay readable on dark surfaces. */
+  halo?: boolean;
 }
 
-export function MediaImage({ src, sources, name, className, fit = "cover" }: MediaImageProps) {
+// The padding keeps the glow inside a clipping parent.
+const HALO =
+  "p-[3px] [filter:drop-shadow(0_0_1px_rgba(255,255,255,0.75))_drop-shadow(0_0_2.5px_rgba(255,255,255,0.4))]";
+
+export function MediaImage({ src, sources, name, className, fit = "cover", halo }: MediaImageProps) {
   const list = sources ?? (src ? [src] : []);
   const key = list.join("\n");
   const [state, setState] = useState({ key, index: 0 });
@@ -38,7 +44,7 @@ export function MediaImage({ src, sources, name, className, fit = "cover" }: Med
       loading="lazy"
       decoding="async"
       onError={() => setState({ key, index: index + 1 })}
-      className={cn("h-full w-full", fit === "cover" ? "object-cover" : "object-contain", className)}
+      className={cn("h-full w-full", fit === "cover" ? "object-cover" : "object-contain", halo && HALO, className)}
     />
   );
 }
