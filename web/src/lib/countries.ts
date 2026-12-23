@@ -30,6 +30,7 @@ const NAMES: Record<string, string> = {
   PH: "Philippines",
   PL: "Pologne",
   PT: "Portugal",
+  QC: "Québec",
   RO: "Roumanie",
   RU: "Russie",
   SE: "Suède",
