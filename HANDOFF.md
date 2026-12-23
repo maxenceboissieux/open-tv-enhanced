@@ -150,7 +150,7 @@ Commandes principales (non exhaustif) :
 - Custom : `add_custom_channel`, `edit_custom_channel`, `delete_custom_channel`, `add_custom_group`, `edit_custom_group`, `delete_custom_group`, `add_custom_source`, `share_custom_*`, `import`, `channel_exists`, `group_exists`, `group_not_empty`, `get_custom_channel_extra_data`
 - EPG : `get_epg`, `add_epg`, `remove_epg`, `get_epg_ids`, `on_start_check_epg`
 - Restream : `start_restream`, `stop_restream`, `watch_self`, `get_network_info`, `share_restream`
-- Catalogue : `get_countries`, `get_versions`, `get_version_info`, `hide_channels`, `featured`, `resolve_poster`, `backfill_logos`, `sports_events` (`trending` existe encore mais le front ne l'appelle plus)
+- Catalogue : `get_countries`, `get_versions`, `get_version_info`, `hide_channels`, `featured`, `resolve_poster`, `backfill_logos`, `sports_events`
 - Divers : `get_settings`, `update_settings`, `download`, `abort_download`, `backup_favs`, `restore_favs`, `delete_database`, `is_container`
 
 ### État global Rust (`types.rs::AppState`, dans un `tokio::Mutex` managé par Tauri)
@@ -191,7 +191,7 @@ Les fournisseurs publient un même film/série plusieurs fois (VF, VOSTFR, 4K...
 - **Pays par défaut** : réglage `defaultCountry`, choisi à l'ajout d'une source ou dans Réglages. Il s'applique à TV en direct, Films, Séries, et sur l'accueil à la bannière et aux rangées Films / Séries ; ni à l'historique ni aux favoris.
 - **Choix par page** : gardé en `localStorage` (`country:live|movies|series`, `*` = « Tous » explicite), effacé quand le pays par défaut change.
 - Si une page paraît vide ou incomplète, regarder d'abord comment ses catégories sont nommées : c'est ce qui avait fait disparaître toutes les séries de l'accueil.
-- Limite connue : le Québec est `QC` ou `CA` selon le nom des catégories (films en QC, séries et direct en CA).
+- Le Québec a son propre code, `QC`, distinct du Canada (`CA`).
 
 ### TMDB (`tmdb.rs`, `web/src/features/browse/Billboard.tsx`)
 Rien ne s'active sans clé (Réglages → Clé TMDB, clé v3 ou jeton v4).
@@ -210,7 +210,7 @@ Bandeau en haut de TV en direct (onglet « Tout », hors recherche). Il suit le 
 - **Compétitions secondaires** (`always: false`) : un match sans chaîne trouvée n'apparaît que s'il n'y a rien d'autre à montrer. Les matchs de la France apparaissent toujours.
 - **Chaîne de diffusion** : SportScore ne la donne pas. On lit le guide Xtream des chaînes de `STATIONS` (Canal+, beIN, Ligue 1+, DAZN, TF1…) et on cherche un programme nommant les équipes autour du coup d'envoi ; à défaut, une chaîne événementielle au nom du match. Les guides se chargent en arrière-plan, 2 à la fois (`pending`, le front redemande toutes les 4 s) : une chaîne peut donc arriver après le match.
 - **Noms d'équipes** : table `TEAMS` (nom du calendrier → nom français et variantes). Un match sans chaîne vient souvent d'une variante manquante.
-- **Variante choisie** : FHD, HD, 4K, sans mention, puis SD (`quality_rank`).
+- **Variante choisie** : FHD, HD, 4K, sans mention, puis SD (`quality_rank`). La HD passe avant la 4K par choix : elle est plus légère.
 - Cache en mémoire : 30 min pour les matchs (2 min si un match est en cours, 6 h pour les jours lointains), 30 min pour les guides (6 h si la chaîne n'en a pas).
 
 ### Raccourcis clavier (`web/src/hooks/use-shortcuts.ts`)
@@ -236,8 +236,7 @@ Bandeau en haut de TV en direct (onglet « Tout », hors recherche). Il suit le 
 7. `Filters.page` est un `u8` → limite à 255 pages × 36 = 9180 résultats paginables.
 8. Fichier `sql.rs` monolithique (~2900 lignes, tests compris) : la plupart des requêtes y sont construites à la main (placeholders dynamiques, LIKE / keywords).
 9. Le User-Agent envoyé aux fournisseurs est toujours « Fred TV » (`utils::DEFAULT_USER_AGENT`), et les enregistrements vont par défaut dans `open-tv/` du dossier Vidéos.
-10. Certains titres gardent un préfixe du fournisseur (`-FR - Dexter: Resurrection`) : `versions::strip_prefixes` ne gère pas le tiret initial.
-11. La commande `trending` n'est plus utilisée par le front : à supprimer.
+10. `title` et `lang` sont calculés à l'import : après un changement dans `versions.rs` ou `country.rs`, il faut rafraîchir la source pour les voir.
 
 ---
 
@@ -252,8 +251,7 @@ Bandeau en haut de TV en direct (onglet « Tout », hors recherche). Il suit le 
 
 ## 9. État actuel & prochaines étapes
 - **État** (2026-12-23) : tout est dans `main` (PR n° 1 refonte React et fonctions de novembre, n° 2 identité propre). Builds Windows et Linux verts ; les installeurs n'ont pas été installés pour essai. Bandeau foot validé à l'écran ; bannière d'accueil et page Réglages pas encore confirmées.
-- **À faire** : signature et build macOS, image Docker sous un nom propre au fork, README, `stalker.rs` à implémenter ou supprimer, points 10 et 11 ci-dessus.
-- **À décider** : Québec en `QC` ou `CA` partout ; HD ou 4K en priorité pour la chaîne d'un match.
+- **À faire** : signature et build macOS, image Docker sous un nom propre au fork, README, `stalker.rs` à implémenter ou supprimer.
 
 ---
 
