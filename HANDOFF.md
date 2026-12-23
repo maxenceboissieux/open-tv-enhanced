@@ -65,10 +65,10 @@ cd src-tauri && cargo test         # Rust
 
 Node ≥ 22 recommandé (Vite 8). Le `Dockerfile` et la CI font les deux installs (`--frozen-lockfile`).
 
-### Chemins de données (via `directories::ProjectDirs("dev","fredol","open-tv")`)
-- **DB SQLite** : data dir (macOS : `~/Library/Application Support/dev.fredol.open-tv/`, Linux : `~/.local/share/open-tv/`)
+### Chemins de données (`src-tauri/src/paths.rs`)
+- **DB SQLite** : data dir (macOS : `~/Library/Application Support/io.github.maxenceboissieux.opentv-enhanced/`, Linux : `~/.local/share/opentv-enhanced/`)
 - **Logs** : cache dir + `/logs/<YYYY-MM-DD-HH-MM-SS>.log`
-- ⚠️ Le fork partage le même identifiant (`dev.fredol.open-tv`) que Fred TV officiel → **même DB et mêmes réglages** si les deux sont installés. Changer l'identifiant si on veut les isoler.
+- L'app a sa propre identité (`io.github.maxenceboissieux.opentv-enhanced`, binaire installé `opentv-enhanced`). Au premier lancement, elle **copie** la base de Fred TV (`dev.fredol.open-tv`), qu'elle partageait jusque-là ; l'original n'est pas modifié. Une remise à zéro (« nuke ») repart d'une base vide, sans nouvelle copie.
 
 ---
 
@@ -168,7 +168,7 @@ Les fournisseurs publient un même film/série plusieurs fois (VF, VOSTFR, 4K...
 
 ## 6. CI / Distribution
 - `buildAndUpload.yml` : déclenché sur **tout push** et PR vers main ; matrice `ubuntu-22.04` + `windows-latest` (Node 22, pnpm via `pnpm/action-setup`). Windows télécharge mpv (nightly), ffmpeg (BtbN), yt-dlp pour les embarquer dans le MSI. Upload MSI / DEB / RPM (+ étapes DMG présentes).
-- `buildDocker.yml` : build & push vers **GHCR** (`ghcr.io/fredolx/open-tv` upstream — à adapter pour le fork).
+- `buildDocker.yml` : build & push vers **GHCR** (`ghcr.io/fredolx/open-tv` upstream). Déclenchement manuel uniquement : le fork ne peut pas publier sous ce nom, tags à adapter avant de le réactiver.
 - Flatpak (`flatpak/`), AUR, stores Microsoft/Apple/Google : tout est lié à l'upstream.
 
 ⚠️ Sur le fork, les workflows tourneront sur les pushes de `maxenceboissieux/open-tv-enhanced` : vérifier secrets / noms d'images avant d'activer Actions.
@@ -180,7 +180,7 @@ Les fournisseurs publient un même film/série plusieurs fois (VF, VOSTFR, 4K...
 2. Gestionnaire unique : pnpm (lockfiles racine et `web/`).
 3. Tests front : Vitest couvre les features principales ; peu de tests Rust (`m3u.rs`, `utils.rs`).
 4. Bundle JS > 500 kB (pas de code-splitting pour l'instant).
-5. Identifiant d'app, branding (« Fred TV »), signature macOS, image Docker, README : tous pointent vers l'upstream.
+5. Signature macOS, image Docker, Flatpak, README : tous pointent encore vers l'upstream.
 6. `security.csp = null` dans `tauri.conf.json`.
 7. `Filters.page` est un `u8` → limite à 255 pages × 36 = 9180 résultats paginables.
 8. Fichier `sql.rs` monolithique (~1800 lignes) : la plupart des requêtes y sont construites à la main (placeholders dynamiques, LIKE / keywords).
@@ -197,7 +197,7 @@ Les fournisseurs publient un même film/série plusieurs fois (VF, VOSTFR, 4K...
 
 ## 9. État actuel & prochaines étapes
 - **État** : front Angular supprimé, front React (`web/`) par défaut dans Tauri (`pnpm dev` / `pnpm build`). Vérification visuelle finale à faire par l'utilisateur sur sa base existante.
-- **À faire** : décider du rebranding / identifiant d'app (isoler la DB de Fred TV officiel), adapter workflows Docker/GHCR et signature macOS, `stalker.rs` vide à implémenter ou supprimer.
+- **À faire** : adapter workflows Docker/GHCR et signature macOS, `stalker.rs` vide à implémenter ou supprimer.
 
 ---
 

@@ -1,7 +1,8 @@
 {
   "productName": "OpenTV Enhanced",
   "version": "2.0.0",
-  "identifier": "dev.fredol.open-tv",
+  "identifier": "io.github.maxenceboissieux.opentv-enhanced",
+  "mainBinaryName": "opentv-enhanced",
   "build": {
     "frontendDist": "../web/dist",
     "devUrl": "http://localhost:1420",

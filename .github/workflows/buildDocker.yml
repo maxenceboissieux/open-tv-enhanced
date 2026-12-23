@@ -1,8 +1,7 @@
 name: Publish Docker Image to GHCR
 
+# Manual only: the tags below belong to upstream, this fork cannot push to them
 on:
-  push:
-    branches: ["main"]
   workflow_dispatch:
 
 jobs:

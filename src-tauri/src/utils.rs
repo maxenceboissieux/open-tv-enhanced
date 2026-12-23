@@ -1,7 +1,7 @@
 use crate::types::{AppState, Channel, ChannelPreserve};
 use crate::{
     log::log,
-    m3u,
+    m3u, paths,
     settings::{get_default_record_path, get_settings},
     source_type, sql,
     types::Source,
@@ -9,7 +9,6 @@ use crate::{
 };
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Local, Utc};
-use directories::ProjectDirs;
 use indexmap::IndexMap;
 use regex::Regex;
 use reqwest::{
@@ -349,25 +348,23 @@ pub fn create_nuke_request() -> Result<()> {
 }
 
 fn get_nuke_path() -> Result<PathBuf> {
-    let path = ProjectDirs::from("dev", "fredol", "open-tv").context("project dir not found")?;
-    let path = path.cache_dir();
-    let path = path.join("nuke.txt");
-    Ok(path)
+    let dir = paths::project_dirs()?.cache_dir().to_owned();
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir.join("nuke.txt"))
 }
 
-pub fn check_nuke() -> Result<()> {
+/// Returns whether the database was just deleted at the user's request.
+pub fn check_nuke() -> Result<bool> {
     let path = get_nuke_path()?;
     if !path.exists() {
-        return Ok(());
+        return Ok(false);
     }
     std::fs::remove_file(path)?;
-    let path = ProjectDirs::from("dev", "fredol", "open-tv").context("project dir not found")?;
-    let path = path.data_dir();
-    let path = path.join(sql::DB_NAME);
+    let path = paths::db_path()?;
     if path.exists() {
         std::fs::remove_file(path)?;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// reqwest has no timeout by default: an unresponsive provider would hang forever

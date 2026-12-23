@@ -39,8 +39,7 @@ struct State {
 static STATE: LazyLock<Arc<Mutex<State>>> = LazyLock::new(|| Arc::new(Mutex::new(State::default())));
 
 pub fn cache_dir() -> Result<PathBuf> {
-    let dir = directories::ProjectDirs::from("dev", "fredol", "open-tv")
-        .context("no project dirs")?
+    let dir = crate::paths::project_dirs()?
         .cache_dir()
         .join("iptv-org");
     std::fs::create_dir_all(&dir)?;

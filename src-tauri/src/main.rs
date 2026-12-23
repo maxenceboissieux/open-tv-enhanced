@@ -9,9 +9,15 @@ use std::path::Path;
 
 fn main() -> Result<()> {
     apply_gpu_fixes();
-    _ = open_tv_lib::utils::check_nuke()
+    let nuked = open_tv_lib::utils::check_nuke()
         .with_context(|| "Failed to delete db after nuke request")
-        .inspect_err(|e| log::log(format!("{:?}", e)));
+        .inspect_err(|e| log::log(format!("{:?}", e)))
+        .unwrap_or(false);
+    // Starting over means empty, not Fred TV's database again
+    if !nuked {
+        open_tv_lib::paths::import_legacy_db()
+            .inspect_err(|e| log::log(format!("{:?}", e)))?;
+    }
     open_tv_lib::sql::create_or_initialize_db()?;
     open_tv_lib::run();
     Ok(())
