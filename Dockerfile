@@ -24,8 +24,10 @@ WORKDIR /app
 
 COPY . .
 
-RUN npm install
-RUN npm run tauri build -- --bundles deb
+RUN corepack enable \
+  && pnpm install --frozen-lockfile \
+  && pnpm --dir web install --frozen-lockfile
+RUN pnpm tauri build --bundles deb
 
 # Runtime stage
 FROM debian:trixie-slim

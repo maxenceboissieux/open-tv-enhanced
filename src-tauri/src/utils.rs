@@ -13,7 +13,7 @@ use directories::ProjectDirs;
 use indexmap::IndexMap;
 use regex::Regex;
 use reqwest::{
-    Client,
+    Client, ClientBuilder,
     header::{HeaderMap, HeaderValue},
 };
 use serde::Serialize;
@@ -22,6 +22,7 @@ use std::{
     fs::File,
     path::{Path, PathBuf},
     sync::LazyLock,
+    time::Duration,
 };
 use tauri::{AppHandle, Emitter, State};
 use tokio::io::AsyncWriteExt;
@@ -36,6 +37,9 @@ const MACOS_POTENTIAL_PATHS: [&str; 3] = [
 ];
 
 const DEFAULT_USER_AGENT: &str = "Fred TV";
+const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+// Applies between two reads, so large playlists / downloads are not cut off
+const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(60);
 
 static ILLEGAL_CHARS_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"[<>:"/\\|?*\x00-\x1F]"#).unwrap());
@@ -43,7 +47,10 @@ static ILLEGAL_CHARS_REGEX: LazyLock<Regex> =
 pub async fn refresh_source(source: Source) -> Result<()> {
     let id = source.id;
     match source.source_type {
-        source_type::M3U => m3u::read_m3u8(source, true)?,
+        source_type::M3U => {
+            let index = crate::logo_catalog::get_index().await;
+            m3u::read_m3u8(source, true, index.as_deref())?
+        }
         source_type::M3U_LINK => m3u::get_m3u8_from_link(source, true).await?,
         source_type::XTREAM => xtream::get_xtream(source, true).await?,
         source_type::CUSTOM => {}
@@ -55,10 +62,19 @@ pub async fn refresh_source(source: Source) -> Result<()> {
     Ok(())
 }
 
+/// Refreshes every enabled source. A failing source doesn't prevent the others from refreshing.
 pub async fn refresh_all() -> Result<()> {
-    let sources = sql::get_sources()?;
+    let sources = sql::get_enabled_sources()?;
+    let mut failed: Vec<String> = Vec::new();
     for source in sources {
-        refresh_source(source).await?;
+        let name = source.name.clone();
+        if let Err(e) = refresh_source(source).await {
+            log(format!("{:?}", e.context(format!("Failed to refresh source {name}"))));
+            failed.push(name);
+        }
+    }
+    if !failed.is_empty() {
+        bail!("Failed to refresh source(s): {}", failed.join(", "));
     }
     Ok(())
 }
@@ -88,8 +104,26 @@ pub async fn download(
         .await
         .map_err(|e| log(format!("{:?}", e)));
 
+    // Always release the token, whatever the outcome
+    let result = download_inner(&app, &channel, &source, download_id, path, &token).await;
+
+    _ = remove_from_play_stop(state, &source_id, &download_id.to_string())
+        .await
+        .map_err(|e| log(format!("{:?}", e)));
+
+    result
+}
+
+async fn download_inner(
+    app: &AppHandle,
+    channel: &Channel,
+    source: &Source,
+    download_id: &str,
+    path: Option<String>,
+    token: &CancellationToken,
+) -> Result<()> {
     let headers = sql::get_channel_headers_by_id(channel.id.context("no channel id?")?)?;
-    let mut client = Client::builder();
+    let mut client = http_client_builder();
     let mut headers_map = HeaderMap::new();
     if let Some(headers) = headers.as_ref() {
         if let Some(origin) = headers.http_origin.as_ref() {
@@ -106,7 +140,7 @@ pub async fn download(
     }
     let user_agent = headers
         .and_then(|f| f.user_agent)
-        .or(source.stream_user_agent)
+        .or(source.stream_user_agent.clone())
         .unwrap_or_else(|| DEFAULT_USER_AGENT.to_string());
     let client = client
         .user_agent(user_agent)
@@ -115,6 +149,10 @@ pub async fn download(
     let url = channel.url.clone().context("no url provided")?;
     let name = channel.name.clone();
     let mut response = client.get(&url).send().await?;
+    if !response.status().is_success() {
+        let error = response.status();
+        bail!("Failed to download movie: HTTP {error}")
+    }
     let total_size = response.content_length().unwrap_or(0);
     let mut downloaded = 0;
     let path = match path {
@@ -123,17 +161,13 @@ pub async fn download(
     };
     let mut file = tokio::fs::File::create(&path).await?;
     let mut send_threshold: f64 = 0.1;
-    if !response.status().is_success() {
-        let error = response.status();
-        bail!("Failed to download movie: HTTP {error}")
-    }
 
     let result: Result<()> = loop {
         tokio::select! {
           chunk = response.chunk() => {
                match chunk {
                    Ok(Some(chunk)) => {
-                       if let Err(e) = file.write(&chunk).await {
+                       if let Err(e) = file.write_all(&chunk).await {
                            break Err(e.into());
                        }
                        downloaded += chunk.len() as u64;
@@ -146,7 +180,7 @@ pub async fn download(
                            }
                        }
                    }
-                   Ok(None) => break Ok(()),
+                   Ok(None) => break file.flush().await.map_err(Into::into),
                    Err(e) => break Err(e.into()),
                }
           }
@@ -156,16 +190,10 @@ pub async fn download(
         }
     };
 
-    _ = remove_from_play_stop(state, &source_id, &download_id.to_string())
-        .await
-        .map_err(|e| log(format!("{:?}", e)));
-
-    if let Err(e) = &result {
-        if e.to_string() == "download aborted" {
-            drop(file);
-            let _ = tokio::fs::remove_file(path).await;
-            bail!("download aborted");
-        }
+    if result.is_err() {
+        // Don't leave a truncated file behind
+        drop(file);
+        let _ = tokio::fs::remove_file(&path).await;
     }
     result
 }
@@ -340,6 +368,13 @@ pub fn check_nuke() -> Result<()> {
         std::fs::remove_file(path)?;
     }
     Ok(())
+}
+
+/// reqwest has no timeout by default: an unresponsive provider would hang forever
+pub fn http_client_builder() -> ClientBuilder {
+    Client::builder()
+        .connect_timeout(HTTP_CONNECT_TIMEOUT)
+        .read_timeout(HTTP_READ_TIMEOUT)
 }
 
 pub fn get_user_agent_from_source(source: &Source) -> Result<String> {

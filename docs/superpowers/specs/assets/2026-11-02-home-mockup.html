@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<!-- Maquette validée de l'accueil (2026-11-02). Les dégradés remplacent les vraies images. -->
+<html><head><meta charset="utf-8"><title>Maquette accueil</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#000;padding:20px}
+.app{max-width:728px;margin:auto;background:#0b0b0f;color:#f5f5f7;border-radius:12px;overflow:hidden;font-family:Inter,system-ui,sans-serif;padding:0 0 18px}
+.nav{display:flex;align-items:center;gap:18px;padding:12px 20px;position:relative;z-index:2}
+.logo{font-weight:800;font-size:17px;letter-spacing:-.5px;background:linear-gradient(90deg,#e50914,#ff6a3d);-webkit-background-clip:text;color:transparent}
+.nav a{font-size:11.5px;color:#a1a1aa;text-decoration:none}.nav a.on{color:#fff;font-weight:600}
+.sp{flex:1}.ic{width:26px;height:26px;border-radius:50%;background:#1f1f27;display:grid;place-items:center;font-size:12px;color:#aaa}
+.av{background:linear-gradient(135deg,#7c3aed,#ec4899)}
+.hero{position:relative;height:250px;margin-top:-50px;padding:80px 20px 0;background:
+radial-gradient(ellipse at 75% 30%,#3b5b8a 0,transparent 55%),radial-gradient(ellipse at 90% 80%,#7a2e2e 0,transparent 50%),linear-gradient(120deg,#12141c,#1d2433)}
+.hero:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0b0b0f 0,rgba(11,11,15,.6) 45%,transparent 75%),linear-gradient(0deg,#0b0b0f 0,transparent 40%)}
+.hc{position:relative;z-index:1;max-width:330px}
+.tag{display:inline-block;font-size:9.5px;font-weight:700;letter-spacing:1px;color:#ff6a3d;margin-bottom:6px}
+.ht{font-size:30px;font-weight:800;letter-spacing:-1px;line-height:1}
+.meta{display:flex;gap:8px;align-items:center;font-size:10.5px;color:#a1a1aa;margin:8px 0}
+.star{color:#facc15;font-weight:700}.pill{border:1px solid #3f3f46;border-radius:4px;padding:0 5px;font-size:9px}
+.syn{font-size:11px;color:#d4d4d8;line-height:1.5}
+.btns{display:flex;gap:8px;margin-top:12px}
+.b1{background:#fff;color:#000;border-radius:6px;padding:7px 16px;font-size:11.5px;font-weight:700}
+.b2{background:rgba(255,255,255,.14);border-radius:6px;padding:7px 14px;font-size:11.5px;font-weight:600;backdrop-filter:blur(6px)}
+.row{padding:0 20px;margin-top:16px}
+.rh{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}.rh h3{font-size:13px;font-weight:700}.rh span{font-size:10px;color:#71717a}
+.live-dot{width:7px;height:7px;border-radius:50%;background:#ef4444;box-shadow:0 0 8px #ef4444;display:inline-block;margin-right:2px}
+.track{display:flex;gap:8px;overflow:hidden;padding:6px 0}
+.land{flex:0 0 150px}.land .img{height:84px;border-radius:7px;position:relative;overflow:hidden}
+.prog{position:absolute;left:0;bottom:0;height:3px;background:#e50914}.progbg{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.2)}
+.cap{font-size:10.5px;font-weight:600;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sub{font-size:9.5px;color:#71717a}
+.ch{flex:0 0 150px;background:#16161d;border:1px solid #23232c;border-radius:9px;padding:9px;display:flex;flex-direction:column;gap:7px}
+.ch .top{display:flex;align-items:center;gap:8px}.logoBox{width:34px;height:34px;border-radius:7px;display:grid;place-items:center;font-weight:800;font-size:10px;color:#fff}
+.ch .nm{font-size:10.5px;font-weight:700}.ch .now{font-size:10px;color:#d4d4d8;line-height:1.3}
+.bar{height:3px;background:#2a2a33;border-radius:2px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,#ef4444,#ff6a3d)}
+.poster{flex:0 0 92px}.poster .img{height:136px;border-radius:7px;position:relative;overflow:hidden;display:flex;align-items:flex-end;padding:7px;font-size:11px;font-weight:800;line-height:1.1}
+.poster .img:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.65),transparent 55%)}.poster .img b{position:relative;z-index:1}
+.rate{position:absolute;top:6px;left:6px;z-index:1;background:rgba(0,0,0,.6);border-radius:4px;font-size:9px;padding:1px 4px;color:#facc15;font-weight:700}
+.hov{transform:scale(1.06);box-shadow:0 10px 30px rgba(0,0,0,.6);outline:2px solid #fff;outline-offset:1px}
+</style></head><body>
+<div class="app">
+ <div class="nav"><span class="logo">OPEN TV</span><a class="on">Accueil</a><a>TV en direct</a><a>Films</a><a>Séries</a><a>Ma liste</a><span class="sp"></span><span class="ic">⌕</span><span class="ic av"></span></div>
+ <div class="hero"><div class="hc">
+  <span class="tag">FILM · AJOUTÉ RÉCEMMENT</span>
+  <div class="ht">Dune : Deuxième Partie</div>
+  <div class="meta"><span class="star">★ 8.5</span><span>2024</span><span class="pill">4K</span><span>2h 46</span><span>Science-fiction</span></div>
+  <p class="syn">Paul Atréides s'allie à Chani et aux Fremen pour mener la révolte contre ceux qui ont anéanti sa famille.</p>
+  <div class="btns"><span class="b1">▶ Lecture</span><span class="b2">ⓘ Plus d'infos</span><span class="b2">＋</span></div>
+ </div></div>
+ <div class="row"><div class="rh"><h3>Reprendre</h3></div><div class="track">
+  <div class="land"><div class="img" style="background:linear-gradient(135deg,#1e3a5f,#0f766e)"><div class="progbg"></div><div class="prog" style="width:62%"></div></div><div class="cap">The Last of Us</div><div class="sub">S2 · É4 — 24 min restantes</div></div>
+  <div class="land"><div class="img" style="background:linear-gradient(135deg,#4c1d95,#be185d)"><div class="progbg"></div><div class="prog" style="width:30%"></div></div><div class="cap">Oppenheimer</div><div class="sub">1h 52 restantes</div></div>
+  <div class="land"><div class="img" style="background:linear-gradient(135deg,#78350f,#b45309)"><div class="progbg"></div><div class="prog" style="width:85%"></div></div><div class="cap">Shōgun</div><div class="sub">S1 · É9 — 9 min restantes</div></div>
+  <div class="land"><div class="img" style="background:linear-gradient(135deg,#134e4a,#1e293b)"><div class="progbg"></div><div class="prog" style="width:45%"></div></div><div class="cap">Severance</div><div class="sub">S2 · É2</div></div>
+ </div></div>
+ <div class="row"><div class="rh"><h3><span class="live-dot"></span> En direct maintenant</h3><span>Tes chaînes favorites</span></div><div class="track">
+  <div class="ch"><div class="top"><div class="logoBox" style="background:#0052a5">TF1</div><div><div class="nm">TF1 HD</div><div class="sub">20:00 – 20:45</div></div></div><div class="now">Le Journal de 20h</div><div class="bar"><i style="width:55%"></i></div></div>
+  <div class="ch"><div class="top"><div class="logoBox" style="background:#111;border:1px solid #333">C+</div><div><div class="nm">Canal+ Sport</div><div class="sub">21:00 – 23:00</div></div></div><div class="now">PSG – OM · Ligue 1</div><div class="bar"><i style="width:20%"></i></div></div>
+  <div class="ch"><div class="top"><div class="logoBox" style="background:#e11d48">M6</div><div><div class="nm">M6</div><div class="sub">21:10 – 22:50</div></div></div><div class="now">Top Chef</div><div class="bar"><i style="width:72%"></i></div></div>
+  <div class="ch"><div class="top"><div class="logoBox" style="background:#16a34a">BFM</div><div><div class="nm">BFM TV</div><div class="sub">En continu</div></div></div><div class="now">Info en continu</div><div class="bar"><i style="width:40%"></i></div></div>
+ </div></div>
+ <div class="row"><div class="rh"><h3>Films populaires</h3><span>Tout voir ›</span></div><div class="track" style="padding-left:2px">
+  <div class="poster"><div class="img" style="background:linear-gradient(160deg,#f97316,#7c2d12)"><span class="rate">★ 7.8</span><b>Gladiator II</b></div></div>
+  <div class="poster"><div class="img hov" style="background:linear-gradient(160deg,#22d3ee,#1e3a8a)"><span class="rate">★ 8.1</span><b>Interstellar</b></div></div>
+  <div class="poster"><div class="img" style="background:linear-gradient(160deg,#a3e635,#14532d)"><span class="rate">★ 7.2</span><b>Wicked</b></div></div>
+  <div class="poster"><div class="img" style="background:linear-gradient(160deg,#f43f5e,#4c0519)"><span class="rate">★ 7.5</span><b>Deadpool &amp; Wolverine</b></div></div>
+  <div class="poster"><div class="img" style="background:linear-gradient(160deg,#c084fc,#3b0764)"><span class="rate">★ 8.0</span><b>Arcane</b></div></div>
+  <div class="poster"><div class="img" style="background:linear-gradient(160deg,#fbbf24,#422006)"><span class="rate">★ 6.9</span><b>Alien: Romulus</b></div></div>
+  <div class="poster"><div class="img" style="background:linear-gradient(160deg,#60a5fa,#172554)"><span class="rate">★ 7.6</span><b>The Batman</b></div></div>
+ </div></div>
+</div>
+</body></html>

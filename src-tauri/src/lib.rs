@@ -20,8 +20,12 @@ use {
 };
 
 pub mod bulk_action_type;
+pub mod country;
 pub mod epg;
+pub mod sports;
 pub mod log;
+pub mod logo_catalog;
+pub mod logos;
 pub mod m3u;
 pub mod media_type;
 pub mod mpv;
@@ -31,8 +35,10 @@ pub mod share;
 pub mod sort_type;
 pub mod source_type;
 pub mod sql;
+pub mod tmdb;
 pub mod types;
 pub mod utils;
+pub mod versions;
 pub mod view_type;
 pub mod xtream;
 
@@ -57,6 +63,8 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            backfill_logos,
+            get_countries,
             get_m3u8,
             get_m3u8_from_link,
             play,
@@ -67,6 +75,13 @@ pub fn run() {
             get_xtream,
             refresh_source,
             get_episodes,
+            get_versions,
+            get_version_info,
+            resolve_poster,
+            trending,
+            featured,
+            sports_events,
+            hide_channels,
             favorite_channel,
             unfavorite_channel,
             source_name_exists,
@@ -200,9 +215,45 @@ fn map_err_frontend(e: Error) -> String {
     return format!("{:?}", e);
 }
 
-#[tauri::command(async)]
-fn get_m3u8(source: Source) -> Result<(), String> {
-    m3u::read_m3u8(source, false).map_err(map_err_frontend)
+static BACKFILL_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+struct BackfillGuard;
+impl Drop for BackfillGuard {
+    fn drop(&mut self) {
+        BACKFILL_RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[tauri::command]
+async fn backfill_logos(app: AppHandle) -> Result<usize, String> {
+    use std::sync::atomic::Ordering;
+    use tauri::Emitter;
+    if BACKFILL_RUNNING.swap(true, Ordering::SeqCst) {
+        return Ok(0);
+    }
+    let _guard = BackfillGuard;
+    let Some(index) = logo_catalog::get_index().await else {
+        return Ok(0);
+    };
+    let n = tokio::task::spawn_blocking(move || -> anyhow::Result<usize> {
+        let mut conn = sql::get_conn()?;
+        logos::backfill_on(&mut conn, &index)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(map_err_frontend)?;
+    if n > 0 {
+        if let Err(e) = app.emit("logos_updated", n) {
+            crate::log::log(format!("failed to emit logos_updated: {e}"));
+        }
+    }
+    Ok(n)
+}
+
+#[tauri::command]
+async fn get_m3u8(source: Source) -> Result<(), String> {
+    let index = logo_catalog::get_index().await;
+    m3u::read_m3u8(source, false, index.as_deref()).map_err(map_err_frontend)
 }
 
 #[tauri::command]
@@ -235,8 +286,74 @@ fn update_settings(settings: Settings) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+fn get_countries(
+    source_ids: Vec<i64>,
+    media_types: Vec<u8>,
+) -> Result<Vec<country::CountryCount>, String> {
+    let conn = sql::get_conn().map_err(map_err_frontend)?;
+    country::list_countries(&conn, &source_ids, &media_types).map_err(map_err_frontend)
+}
+
+#[tauri::command(async)]
 fn search(filters: Filters) -> Result<Vec<Channel>, String> {
     sql::search(filters).map_err(map_err_frontend)
+}
+
+#[tauri::command(async)]
+fn get_versions(filters: Filters, tmdb: i64) -> Result<Vec<Channel>, String> {
+    sql::get_versions(filters, tmdb).map_err(map_err_frontend)
+}
+
+#[tauri::command(async)]
+async fn get_version_info(channel: Channel) -> Result<types::VersionInfo, String> {
+    xtream::get_version_info(channel)
+        .await
+        .map_err(map_err_frontend)
+}
+
+#[tauri::command(async)]
+async fn resolve_poster(channel_id: i64) -> Result<Option<String>, String> {
+    tmdb::resolve_poster(channel_id).await.map_err(map_err_frontend)
+}
+
+/// The week's trending titles found in the catalogue (one card each, TMDB order); None
+/// without a TMDB key
+#[tauri::command(async)]
+async fn trending(filters: Filters) -> Result<Option<Vec<Channel>>, String> {
+    let media = filters
+        .media_types
+        .as_ref()
+        .and_then(|t| t.first().copied())
+        .ok_or("no media type")?;
+    let Some(ids) = tmdb::trending_ids(media).await.map_err(map_err_frontend)? else {
+        return Ok(None);
+    };
+    sql::search_ranked(filters, &ids, 20)
+        .map(Some)
+        .map_err(map_err_frontend)
+}
+
+/// The billboard: the week's top trending titles of the catalogue with TMDB details; None
+/// without a TMDB key
+#[tauri::command(async)]
+async fn featured(filters: Filters) -> Result<Option<Vec<tmdb::Featured>>, String> {
+    tmdb::featured(filters, 10).await.map_err(map_err_frontend)
+}
+
+/// The coming football matches with the channel airing each
+#[tauri::command(async)]
+async fn sports_events(
+    source_ids: Vec<i64>,
+    country: Option<String>,
+) -> Result<sports::SportsBoard, String> {
+    sports::events(source_ids, country)
+        .await
+        .map_err(map_err_frontend)
+}
+
+#[tauri::command(async)]
+fn hide_channels(ids: Vec<i64>) -> Result<(), String> {
+    sql::hide_channels(&ids).map_err(map_err_frontend)
 }
 
 #[tauri::command(async)]

@@ -1,17 +1,17 @@
 {
-  "productName": "Fred TV",
-  "version": "1.9.1",
+  "productName": "OpenTV Enhanced",
+  "version": "2.0.0",
   "identifier": "dev.fredol.open-tv",
   "build": {
-    "frontendDist": "../dist/open-tv/browser",
-    "devUrl": "http://localhost:4200",
-    "beforeDevCommand": "npm run start",
-    "beforeBuildCommand": "ng build --configuration=production"
+    "frontendDist": "../web/dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "pnpm --dir web dev",
+    "beforeBuildCommand": "pnpm --dir web build"
   },
   "app": {
     "windows": [
       {
-        "title": "Fred TV (v1.9.1)",
+        "title": "OpenTV Enhanced (v2.0.0)",
         "width": 800,
         "height": 600,
         "resizable": true,

@@ -29,6 +29,15 @@
   </categories>
   <launchable type="desktop-id">dev.fredol.open-tv.desktop</launchable>
   <releases>
+  <release version="2.0.0" date="2026-11-02">
+    <description>
+      <ul>
+        <li>New React interface: home with hero, rows, live tiles and keyboard navigation</li>
+        <li>Clean channel logos matched from the iptv-org database</li>
+        <li>Xtream lists cut mid-transfer are retried</li>
+      </ul>
+    </description>
+  </release>
   <release version="1.9.1" date="2026-01-18">
     <description>
       <ul>

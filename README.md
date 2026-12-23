@@ -1,4 +1,4 @@
-# Fred TV (Formerly Open TV)
+# OpenTV Enhanced (fork of Fred TV, formerly Open TV)
 
 Completely rewritten to accommodate new features and to be even speedier, Fred TV has been carefully crafted to deliver the best IPTV experience.
 
@@ -85,20 +85,37 @@ docker run --rm -it \
 ```
 
 
+## Development
+
+Requirements: Node 22+, pnpm 10 (`corepack enable`), Rust, and the Tauri 2 system dependencies.
+
+```bash
+pnpm install              # Tauri CLI (repo root)
+pnpm --dir web install    # React front
+pnpm dev                  # tauri dev (Vite on :1420 + native window)
+pnpm build                # tauri build
+pnpm test                 # front tests (Vitest)
+pnpm --dir web build      # type-check + production build of the front
+cd src-tauri && cargo test
+```
+
+The front lives in `web/` (React 19, Vite, TypeScript, Tailwind v4, shadcn/ui). The Rust backend is in `src-tauri/`.
+
 ## Feedback
 Feel free to submit any kind of feedback by creating a new issue.
 
 ## Hotkeys
-* F1: Help
-* Ctrl + a: Show all channels
-* Ctrl + s: Show categories
-* Ctrl + d: Show favorites
-* Ctrl + f: Search
-* Ctrl + q: Enable/Disable livestreams
-* Ctrl + w: Enable/Disable movies
-* Ctrl + e: Enable/Disable series
-* Backspace/Esc: Go back
-* Arrow keys/Tab/Shift+Tab: Navigation
+* F1: Help (list of shortcuts)
+* Ctrl/Cmd + f: Search
+* Ctrl/Cmd + a: Show all
+* Ctrl/Cmd + s: Show categories
+* Ctrl/Cmd + d: Show history
+* Ctrl/Cmd + r: Show favorites
+* Ctrl + q / w / e: Enable/Disable livestreams / movies / series
+* Arrow keys: Navigation
+* Enter: Play / open
+* Esc/Backspace: Go back
+* Menu / Shift + F10: Actions menu
 
 If you have a tv remote or air mouse that has slightly different bindings for general nav (back, up, down, left, right),
 please open an issue and I will add them if it's feasible. Otherwise, you can still use hwdb to make them match Fred TV's bindings.

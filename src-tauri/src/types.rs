@@ -8,7 +8,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-#[derive(Clone, PartialEq, Debug, Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Debug, Deserialize, Serialize, Default)]
 pub struct Channel {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<i64>,
@@ -33,6 +33,33 @@ pub struct Channel {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub episode_num: Option<i64>,
     pub hidden: Option<bool>,
+    #[serde(default)]
+    pub logo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tmdb: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uhd: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub versions: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_preferred: Option<bool>,
+}
+
+/// Technical details of one version, as reported by the provider; every field may be missing
+#[derive(Clone, PartialEq, Debug, Deserialize, Serialize, Default)]
+pub struct VersionInfo {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub video_codec: Option<String>,
+    pub audio_codec: Option<String>,
+    pub audio_channels: Option<u32>,
+    pub year: Option<String>,
+    pub genre: Option<String>,
+    pub rating: Option<f32>,
 }
 
 #[derive(Clone, PartialEq, Debug, Deserialize, Serialize, Default)]
@@ -90,12 +117,19 @@ pub struct Settings {
     pub enable_tray_icon: Option<bool>,
     pub zoom: Option<u16>,
     pub default_sort: Option<u8>,
+    #[serde(default)]
+    pub preferred_version: Option<String>,
+    /// Category prefix code applied by default on the live/movies/series pages
+    #[serde(default)]
+    pub default_country: Option<String>,
+    #[serde(default)]
+    pub tmdb_api_key: Option<String>,
     pub enable_hwdec: Option<bool>,
     pub always_ask_save: Option<bool>,
     pub enable_gpu: Option<bool>,
 }
 
-#[derive(Clone, PartialEq, Debug, Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Debug, Deserialize, Serialize, Default)]
 pub struct Filters {
     pub query: Option<String>,
     pub source_ids: Vec<i64>,
@@ -107,6 +141,18 @@ pub struct Filters {
     pub use_keywords: bool,
     pub sort: u8,
     pub season: Option<i64>,
+    /// Category prefix code (see `country`), live/movies/series pages only
+    #[serde(default)]
+    pub country: Option<String>,
+    /// Movies/series "all" grid: one card per title (same tmdb id), versions counted
+    #[serde(default)]
+    pub group_versions: bool,
+    /// "VO" or "VF": flags groups holding a version in that language
+    #[serde(default)]
+    pub preferred_version: Option<String>,
+    /// Only these titles (TMDB ids), e.g. the week's trending ones
+    #[serde(default)]
+    pub tmdb_ids: Option<Vec<i64>>,
 }
 
 #[derive(Clone, PartialEq, Debug, Deserialize, Serialize, Default)]
@@ -198,7 +244,7 @@ pub struct AppState {
 pub struct NetworkInfo {
     pub port: u16,
     pub local_ips: Vec<String>,
-    pub wan_ip: String,
+    pub wan_ip: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug, Deserialize, Serialize)]
@@ -209,4 +255,9 @@ pub struct ChannelPreserve {
     pub hidden: Option<bool>,
     #[serde(default)]
     pub is_group: bool,
+    /// Tells apart channels sharing a name (same channel listed in two categories)
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub group: Option<String>,
 }
