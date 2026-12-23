@@ -154,15 +154,6 @@ async fn trending_results(key: &str, media: u8) -> Result<Vec<Value>> {
     Ok(results)
 }
 
-/// TMDB ids of the week's trending movies or series, best first; None without a TMDB key
-pub async fn trending_ids(media: u8) -> Result<Option<Vec<i64>>> {
-    let Some(key) = api_key()? else {
-        return Ok(None);
-    };
-    let results = trending_results(&key, media).await?;
-    Ok(Some(results.iter().filter_map(|r| r["id"].as_i64()).collect()))
-}
-
 async fn genre_names(key: &str, media: u8) -> Result<HashMap<i64, String>> {
     if let Some(names) = GENRES.lock().ok().and_then(|g| g.get(&media).cloned()) {
         return Ok(names);

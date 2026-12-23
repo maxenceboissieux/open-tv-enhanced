@@ -24,7 +24,6 @@ export const api = {
     invoke<Channel[]>("get_versions", { filters, tmdb }),
   getVersionInfo: (channel: Channel) => invoke<VersionInfo>("get_version_info", { channel }),
   featured: (filters: Filters) => invoke<Featured[] | null>("featured", { filters }),
-  trending: (filters: Filters) => invoke<Channel[] | null>("trending", { filters }),
   sportsEvents: (sourceIds: number[], country: string | null) =>
     invoke<SportsBoard>("sports_events", { sourceIds, country }),
   resolvePoster: (channelId: number) => invoke<string | null>("resolve_poster", { channelId }),
