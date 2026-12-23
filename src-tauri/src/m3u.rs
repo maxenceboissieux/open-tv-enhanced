@@ -228,7 +228,7 @@ static TMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 /// Unique per call so concurrent refreshes of several M3U links don't overwrite each other
 fn get_tmp_path() -> String {
-    let mut path = directories::ProjectDirs::from("dev", "fredol", "open-tv")
+    let mut path = crate::paths::project_dirs()
         .unwrap()
         .cache_dir()
         .to_owned();

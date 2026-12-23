@@ -163,8 +163,7 @@ fn get_playlist_dir(mut folder: PathBuf) -> String {
 }
 
 fn get_restream_folder() -> Result<PathBuf> {
-    let mut path = directories::ProjectDirs::from("dev", "fredol", "open-tv")
-        .context("can't find project folder")?
+    let mut path = crate::paths::project_dirs()?
         .cache_dir()
         .to_owned();
     path.push("restream");
