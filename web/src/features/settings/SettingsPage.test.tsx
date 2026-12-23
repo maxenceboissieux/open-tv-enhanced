@@ -80,7 +80,8 @@ it("debounces slider changes", async () => {
   vi.useFakeTimers();
   try {
     renderPage();
-    fireEvent.keyDown(screen.getAllByRole("slider")[0], { key: "ArrowLeft" });
+    // Sliders in page order: zoom (Apparence), then volume (Lecture)
+    fireEvent.keyDown(screen.getAllByRole("slider")[1], { key: "ArrowLeft" });
     expect(updateCalls()).toHaveLength(0);
     await act(async () => { await vi.advanceTimersByTimeAsync(400); });
     expect(updateCalls()).toEqual([["update_settings", { settings: { ...settings, volume: 99 } }]]);
