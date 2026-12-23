@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { belongsToView, patchCachedChannel } from "@/features/actions/cache-patch";
+import { SportsRow } from "@/features/sports/SportsRow";
 import { VersionPicker } from "@/features/versions/VersionPicker";
 import { versionFilters } from "@/features/versions/version-order";
 import { useSearch } from "@/hooks/use-search";
@@ -221,6 +222,12 @@ function BrowseView({ kind }: { kind: BrowseKind }) {
     )}
     <div className="flex flex-col gap-5 px-6 py-6">
       <Breadcrumbs title={title} parent={parent} showBack={parent !== undefined || kind === "search"} />
+      {kind === "live" && view === "all" && !localQuery && (
+        // The row brings its own gutters
+        <div className="-mx-6 -mt-4">
+          <SportsRow sourceIds={enabledSourceIds} country={country ?? "FR"} onPlay={(c) => void activate(c)} />
+        </div>
+      )}
       {kind === "myList" && (
         <div data-nav-section="first" className="flex items-center justify-between gap-3">
           <Tabs value={tab} onValueChange={(v) => setParam("tab", v)}>

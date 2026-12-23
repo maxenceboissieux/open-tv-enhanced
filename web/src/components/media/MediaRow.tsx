@@ -9,6 +9,8 @@ interface MediaRowProps {
   title: ReactNode;
   subtitle?: string;
   seeAllHref?: string;
+  /** Shown at the end of the heading line */
+  aside?: ReactNode;
   children: ReactNode;
 }
 
@@ -22,7 +24,7 @@ const arrowClass =
  * Horizontal row on the browser's own scrolling: trackpads, wheels and kinetic scrolling stay
  * native and smooth. The arrows move by a screen of cards.
  */
-export function MediaRow({ title, subtitle, seeAllHref, children }: MediaRowProps) {
+export function MediaRow({ title, subtitle, seeAllHref, aside, children }: MediaRowProps) {
   const items = Array.isArray(children) ? children : [children];
   const ref = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -68,6 +70,7 @@ export function MediaRow({ title, subtitle, seeAllHref, children }: MediaRowProp
             Tout voir ›
           </Link>
         )}
+        {aside && <div className="ml-auto">{aside}</div>}
       </div>
       <div className="relative">
         <div

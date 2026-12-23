@@ -124,6 +124,30 @@ export interface Filters {
   tmdb_ids?: number[] | null;
 }
 
+/** A football match of the coming hours and the channel airing it, when one was found */
+export interface SportEvent {
+  id: string;
+  home: string;
+  away: string;
+  home_logo: string | null;
+  away_logo: string | null;
+  /** Set while the match runs */
+  home_score: number | null;
+  away_score: number | null;
+  competition: string;
+  /** Kick-off, unix seconds */
+  start: number;
+  live: boolean;
+  status_text: string | null;
+  channel: Channel | null;
+}
+
+export interface SportsBoard {
+  events: SportEvent[];
+  /** Guides are still being read: channels may be missing, ask again shortly */
+  pending: boolean;
+}
+
 /** A trending title of the catalogue with what the billboard shows of it */
 export interface Featured {
   channel: Channel;

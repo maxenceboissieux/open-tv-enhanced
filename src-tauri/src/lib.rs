@@ -22,6 +22,7 @@ use {
 pub mod bulk_action_type;
 pub mod country;
 pub mod epg;
+pub mod sports;
 pub mod log;
 pub mod logo_catalog;
 pub mod logos;
@@ -79,6 +80,7 @@ pub fn run() {
             resolve_poster,
             trending,
             featured,
+            sports_events,
             hide_channels,
             favorite_channel,
             unfavorite_channel,
@@ -336,6 +338,17 @@ async fn trending(filters: Filters) -> Result<Option<Vec<Channel>>, String> {
 #[tauri::command(async)]
 async fn featured(filters: Filters) -> Result<Option<Vec<tmdb::Featured>>, String> {
     tmdb::featured(filters, 10).await.map_err(map_err_frontend)
+}
+
+/// The coming football matches with the channel airing each
+#[tauri::command(async)]
+async fn sports_events(
+    source_ids: Vec<i64>,
+    country: Option<String>,
+) -> Result<sports::SportsBoard, String> {
+    sports::events(source_ids, country)
+        .await
+        .map_err(map_err_frontend)
 }
 
 #[tauri::command(async)]

@@ -680,6 +680,36 @@ pub async fn get_epg(channel: Channel) -> Result<Vec<EPG>> {
     Ok(otv_epgs)
 }
 
+/// One programme of a channel's guide, as the provider lists it
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listing {
+    pub start: i64,
+    pub stop: i64,
+    pub title: String,
+    pub description: String,
+}
+
+/// The whole guide the provider holds for a stream (past programmes included)
+pub async fn get_listings(mut source: Source, stream_id: u64) -> Result<Vec<Listing>> {
+    let mut url = build_xtream_url(&mut source)?;
+    let user_agent = get_user_agent_from_source(&source)?;
+    url.query_pairs_mut()
+        .append_pair("stream_id", &stream_id.to_string());
+    let epg: XtreamEPG = get_xtream_http_data(url, GET_EPG, &user_agent).await?;
+    Ok(epg
+        .epg_listings
+        .into_iter()
+        .filter_map(|item| {
+            Some(Listing {
+                start: get_serde_json_i64(&item.start_timestamp)?,
+                stop: get_serde_json_i64(&item.stop_timestamp)?,
+                title: decode_base64(item.title),
+                description: decode_base64(item.description),
+            })
+        })
+        .collect())
+}
+
 fn is_valid_epg(epg: &EPG, now: &DateTime<Local>) -> Result<bool> {
     let epg_start_local = crate::utils::get_local_time(epg.start_timestamp)?;
     if epg_start_local < *now && !epg.has_archive && !epg.now_playing {

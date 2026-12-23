@@ -14,6 +14,7 @@ import type {
   NetworkInfo,
   Settings,
   Source,
+  SportsBoard,
   VersionInfo,
 } from "./types";
 
@@ -24,6 +25,8 @@ export const api = {
   getVersionInfo: (channel: Channel) => invoke<VersionInfo>("get_version_info", { channel }),
   featured: (filters: Filters) => invoke<Featured[] | null>("featured", { filters }),
   trending: (filters: Filters) => invoke<Channel[] | null>("trending", { filters }),
+  sportsEvents: (sourceIds: number[], country: string | null) =>
+    invoke<SportsBoard>("sports_events", { sourceIds, country }),
   resolvePoster: (channelId: number) => invoke<string | null>("resolve_poster", { channelId }),
   bulkUpdate: (filters: Filters, action: BulkAction) =>
     invoke<void>("bulk_update", { filters, action }),

@@ -1288,7 +1288,7 @@ fn row_to_group(row: &Row) -> std::result::Result<Channel, rusqlite::Error> {
     Ok(channel)
 }
 
-fn row_to_channel(row: &Row) -> std::result::Result<Channel, rusqlite::Error> {
+pub(crate) fn row_to_channel(row: &Row) -> std::result::Result<Channel, rusqlite::Error> {
     let channel = Channel {
         id: row.get("id")?,
         name: row.get("name")?,
