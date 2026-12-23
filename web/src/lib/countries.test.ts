@@ -7,6 +7,7 @@ describe("countryLabel", () => {
   it("names known codes and keeps unknown ones as is", () => {
     expect(countryLabel("FR")).toBe("FR · France");
     expect(countryLabel("CA")).toBe("CA · Canada");
+    expect(countryLabel("QC")).toBe("QC · Québec");
     expect(countryLabel("US")).toBe("US · États-Unis");
     expect(countryLabel("EX")).toBe("EX");
   });

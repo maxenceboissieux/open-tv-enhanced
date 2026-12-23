@@ -118,7 +118,7 @@ describe("HomePage", () => {
         featuredTypes.push(types);
         return types?.[0] === MediaType.Serie ? [entry(51, "Lasso", MediaType.Serie)] : [entry(50, "Verity", MediaType.Movie)];
       }
-      return cmd === "search" || cmd === "trending" ? [] : undefined;
+      return cmd === "search" ? [] : undefined;
     });
     renderHome();
     expect(await screen.findByRole("heading", { name: "Verity" })).toBeInTheDocument();

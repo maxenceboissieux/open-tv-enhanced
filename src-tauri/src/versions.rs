@@ -3,6 +3,10 @@
 //! category prefix. These pure functions turn that into a language label, a 4K flag and a clean
 //! title.
 
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 use crate::country::country_code;
 
 const FRANCOPHONE: [&str; 4] = ["FR", "BE", "CH", "CA"];
@@ -79,34 +83,33 @@ fn remove_quality(name: &str) -> String {
     collapse_spaces(&kept.replace("( )", "").replace("()", ""))
 }
 
-/// Strips leading `XX - ` prefixes (2 or 3 capitals: language, platform or any other code).
-/// Returns the rest and the first language code met, lowercased.
+/// A leading tag, its first code captured: `FR - `, `D+ - `, `AR-SUBS - `, or what is left of
+/// `4K-FR-HDR - ` once the quality is removed. There the dash in front tells it is a tag, so more
+/// codes and separators are taken.
+static TAG_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"^(?:",
+        r"-\s*([A-Z][A-Z0-9+]{1,4})(?:-[A-Z][A-Z0-9+]{1,4})*(?:\s+[-.:]\s*|[-.:]\s+)",
+        r"|([A-Z]{2,3}|[A-Z]{1,4}\+)(?:-[A-Z][A-Z0-9+]{1,4})*\s+-(?:\s+|$)",
+        r")",
+    ))
+    .unwrap()
+});
+
+/// Strips leading tags (language, platform or any other code). Returns the rest and the first
+/// language code met, lowercased.
 fn strip_prefixes(name: &str) -> (String, Option<String>) {
-    let mut s = name.to_string();
+    let mut s = name;
     let mut lang = None;
-    loop {
-        let up = s.chars().take_while(|c| c.is_ascii_uppercase()).count();
-        if !(2..=3).contains(&up) {
-            break;
-        }
-        let rest = &s[up..];
-        let after_ws = rest.trim_start();
-        if after_ws.len() == rest.len() || !after_ws.starts_with('-') {
-            break;
-        }
-        let after_dash = &after_ws[1..];
-        let body = after_dash.trim_start();
-        if body.len() == after_dash.len() && !body.is_empty() {
-            break;
-        }
-        let code = s[..up].to_lowercase();
+    while let Some(c) = TAG_RE.captures(s) {
+        let code = c.get(1).or(c.get(2)).unwrap().as_str().to_lowercase();
         // Platforms and unknown codes (SE, NRC, ALB...) are stripped but never read as a language
         if !PLATFORMS.contains(&code.as_str()) && is_language(&code) {
             lang.get_or_insert(code);
         }
-        s = body.to_string();
+        s = &s[c.get(0).unwrap().end()..];
     }
-    (s, lang)
+    (s.to_string(), lang)
 }
 
 fn ends_with_ci(s: &str, pattern: &str) -> bool {
@@ -183,7 +186,13 @@ fn strip_suffixes(name: &str) -> (String, Option<String>) {
 fn analyze(name: &str) -> (String, Option<String>) {
     let cleaned = remove_quality(name);
     let (without_prefix, prefix_lang) = strip_prefixes(&cleaned);
-    let (title, suffix_lang) = strip_suffixes(&without_prefix);
+    // `4K-Superboys`: the dash went with the quality, unless the name itself starts with one
+    let without_prefix = if name.trim_start().starts_with('-') {
+        without_prefix.as_str()
+    } else {
+        without_prefix.trim_start_matches(['-', ' '])
+    };
+    let (title, suffix_lang) = strip_suffixes(without_prefix);
     (collapse_spaces(&title), suffix_lang.or(prefix_lang))
 }
 
@@ -360,6 +369,9 @@ mod tests {
             assert_eq!(lang_label(name, None), "?", "{name}");
         }
         assert_eq!(lang_label("NRC - IT - Dune", None), "IT");
+        // The first of several codes only: `SO-EN` is not in English
+        assert_eq!(lang_label("4K-FR-HDR - Dune", None), "VF");
+        assert_eq!(lang_label("SO-EN - Dune", None), "?");
     }
 
     #[test]
@@ -445,6 +457,24 @@ mod tests {
             ("Ted Lasso (2020) Multi-sub", "Ted Lasso (2020)"),
             ("Dune ( 2021)", "Dune (2021)"),
             ("FR -4K A Quiet Place Part II ( 2021)", "A Quiet Place Part II (2021)"),
+            // The quality leads, glued to the tag
+            ("4K-FR - Dexter: Resurrection (2025)", "Dexter: Resurrection (2025)"),
+            ("4K-FR-HDR - Dune (2021)", "Dune (2021)"),
+            ("4K-FR-HDR -Dune (2021)", "Dune (2021)"),
+            ("4K -SC- Dune (2021)", "Dune (2021)"),
+            ("4K-FR . Dune (2021)", "Dune (2021)"),
+            ("4K-AR: Dune (2021)", "Dune (2021)"),
+            ("4K-D+ - Dune (2021)", "Dune (2021)"),
+            ("SC - 4K-Dune (2021)", "Dune (2021)"),
+            ("4K-FR - 2012 (2009)", "2012 (2009)"),
+            // Several codes, or one with a plus
+            ("AR-SUBS - Dune (2021)", "Dune (2021)"),
+            ("D+ - Dune (2021)", "Dune (2021)"),
+            // Titles, not tags
+            ("-30- (1959)", "-30- (1959)"),
+            ("WALL-E - 2008", "WALL-E (2008)"),
+            ("X-MEN - Apocalypse", "X-MEN - Apocalypse"),
+            ("LOST - Pilot", "LOST - Pilot"),
         ];
         for (name, expected) in cases {
             assert_eq!(clean_title(name), expected, "{name}");

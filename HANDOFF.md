@@ -1,7 +1,7 @@
 # HANDOFF — open-tv-enhanced
 
 > Document de reprise de contexte. À coller / référencer en début de nouvelle session.
-> Mis à jour le 2026-11-02, après la bascule vers le front React (branche `feat/react-redesign`).
+> Mis à jour le 2026-12-23 : front React, versions, pays, TMDB, football et identité propre de l'app, tous dans `main`.
 
 ---
 
@@ -28,6 +28,13 @@
 - Affichage de la date d'expiration des comptes Xtream (dernière feature upstream)
 - Navigation au clavier / télécommande, tray icon (macOS/Windows)
 
+Propres au fork (détails en section 5) :
+- Une carte par film / série avec choix de la version (VF, VOSTFR, 4K…)
+- Filtre par pays et pays par défaut
+- Logos de chaînes propres (iptv-org), affiches TMDB en secours
+- Tendances TMDB de la semaine : top 10 films et séries en bannière sur l'accueil, Films et Séries
+- Bandeau « Football à la télé » sur la TV en direct, chaque match menant à la chaîne qui le diffuse
+
 ---
 
 ## 2. Stack technique
@@ -40,7 +47,7 @@
 | HTTP | `reqwest`, `tokio` (full), serveur `warp` pour le restream |
 | Frontend | **React 19** + Vite 8 + TypeScript, Tailwind v4, shadcn/ui (Radix), TanStack Query, Zustand, react-router, react-hotkeys-hook, sonner — dans `web/` (package pnpm autonome) |
 | Dépendances runtime | **mpv**, **ffmpeg**, **yt-dlp** (binaires externes) |
-| Tests | Vitest + Testing Library (jsdom) dans `web/` ; tests Rust (`m3u.rs`, `utils.rs`) |
+| Tests | Vitest + Testing Library (jsdom) dans `web/` ; tests Rust à côté du code dans chaque module |
 
 Environnement local constaté (macOS) : rustc 1.93.0, node v26.6.0, pnpm/npm présents, `mpv`/`ffmpeg`/`yt-dlp` installés via Homebrew. `node_modules/` (racine et `web/`) à installer au premier build.
 
@@ -63,12 +70,21 @@ pnpm --dir web build               # tsc --noEmit + vite build
 cd src-tauri && cargo test         # Rust
 ```
 
+Des tests Rust marqués `#[ignore]` vérifient sur données réelles (`cargo test --lib <nom> -- --ignored --nocapture`) :
+- `real_board` (football) et `real_featured` (TMDB) lisent la base de l'app et appellent les services et le fournisseur ;
+- `real_db_countries` lit une copie de la base (`OTV_DB=/tmp/copie.sqlite`) ;
+- `real_lists_labels` et `grouped_search_real_size_benchmark` lisent les listes brutes du fournisseur (`OTV_VOD`, `OTV_SERIES`) ;
+- `real_iptv_org_data` lit `/tmp/ch.json` et `/tmp/logos.json`.
+
+⚠️ `pnpm dev` surveille les sources Rust : chaque modification sous `src-tauri/` recompile et relance l'app, sur la vraie base. Pour un travail qui touche à la base (migration, import), préparer dans un `git worktree`.
+
 Node ≥ 22 recommandé (Vite 8). Le `Dockerfile` et la CI font les deux installs (`--frozen-lockfile`).
 
 ### Chemins de données (`src-tauri/src/paths.rs`)
 - **DB SQLite** : data dir (macOS : `~/Library/Application Support/io.github.maxenceboissieux.opentv-enhanced/`, Linux : `~/.local/share/opentv-enhanced/`)
-- **Logs** : cache dir + `/logs/<YYYY-MM-DD-HH-MM-SS>.log`
+- **Logs** : cache dir + `/logs/<YYYY-MM-DD-HH-MM-SS>.log` ; **catalogue de logos** : cache dir + `/iptv-org/`
 - L'app a sa propre identité (`io.github.maxenceboissieux.opentv-enhanced`, binaire installé `opentv-enhanced`). Au premier lancement, elle **copie** la base de Fred TV (`dev.fredol.open-tv`), qu'elle partageait jusque-là ; l'original n'est pas modifié. Une remise à zéro (« nuke ») repart d'une base vide, sans nouvelle copie.
+- Fred TV 1.9.1 ne connaît que 8 migrations : une base déjà ouverte par le fork avant la séparation (13 migrations) ne devrait plus s'ouvrir avec lui.
 
 ---
 
@@ -81,17 +97,24 @@ Node ≥ 22 recommandé (Vite 8). Le `Dockerfile` et la CI font les deux install
 │       ├── api/                 # commands.ts (invoke typés), events.ts, types.ts (miroirs des structs Rust)
 │       ├── components/{ui,layout,media}/  # shadcn/ui, AppShell/TopNav, cartes et rangées média
 │       ├── features/            # home, browse, actions (menu, play, dialogs), sources (setup, cartes), settings,
-│       │                        # custom (chaînes/groupes/import), epg, restream, downloads, startup
+│       │                        # custom (chaînes/groupes/import), epg, restream, downloads, startup,
+│       │                        # versions (choix de version, affiches TMDB), sports (bandeau foot)
 │       ├── hooks/               # raccourcis, navigation grille, recherche
 │       ├── store/               # Zustand : app-store (réglages, flags), playback, downloads
 │       ├── lib/, routes.tsx, test/setup.ts (mocks Tauri)
 │       └── ...                  # tests *.test.ts(x) à côté du code
 ├── src-tauri/                   # Backend Rust / Tauri
 │   ├── src/
-│   │   ├── main.rs              # entrypoint (appelle open_tv_lib::run)
+│   │   ├── main.rs              # entrypoint : nuke, copie de la base Fred TV, migrations, open_tv_lib::run
 │   │   ├── lib.rs               # run(), plugins, tray, ~60 #[tauri::command]
-│   │   ├── sql.rs               # (1837 l.) schéma, migrations, recherche, bulk, CRUD — le cœur
+│   │   ├── sql.rs               # (~2900 l.) schéma, migrations, recherche, bulk, CRUD — le cœur
 │   │   ├── xtream.rs            # API Xtream : live/vod/series, épisodes, EPG, timeshift, expiry
+│   │   ├── versions.rs          # langue, 4K et titre propre déduits des noms du fournisseur
+│   │   ├── country.rs           # pays d'une catégorie, filtre SQL
+│   │   ├── tmdb.rs              # tendances, bannière, affiches de secours
+│   │   ├── sports.rs            # calendrier football et chaîne de diffusion
+│   │   ├── logos.rs / logo_catalog.rs  # logos iptv-org : rapprochement / téléchargement et cache
+│   │   ├── paths.rs             # dossiers de l'app, copie de la base Fred TV au premier lancement
 │   │   ├── m3u.rs               # parsing M3U (fichier / lien), headers HTTP (#EXTVLCOPT…)
 │   │   ├── mpv.rs               # construction des args mpv + lancement/annulation
 │   │   ├── restream.rs          # ffmpeg → HLS + serveur warp, IP locales/WAN (api.ipify.org)
@@ -106,8 +129,9 @@ Node ≥ 22 recommandé (Vite 8). Le `Dockerfile` et la CI font les deux install
 │   ├── tauri.conf.json, capabilities/default.json
 │   ├── windows/fragments/deps.wxs   # embarque mpv/ffmpeg/yt-dlp dans le MSI
 │   └── linux/custom.desktop
+├── docs/superpowers/            # specs et plans de novembre (refonte React, logos, versions)
 ├── flatpak/                     # metainfo + .desktop Flathub
-├── .github/workflows/           # buildAndUpload.yml (ubuntu-22.04 + windows), buildDocker.yml (GHCR)
+├── .github/workflows/           # buildAndUpload.yml (ubuntu-22.04 + windows), buildDocker.yml (GHCR, manuel)
 ├── Dockerfile                   # build .deb Debian trixie puis image runtime
 └── README.md                    # README upstream (badges stores, dons, docker…)
 ```
@@ -117,7 +141,7 @@ Node ≥ 22 recommandé (Vite 8). Le `Dockerfile` et la CI font les deux install
 ## 5. Architecture & flux clés
 
 ### Communication front ↔ back
-Le front appelle le back exclusivement via `invoke("<commande>", {...})` (`@tauri-apps/api/core`). Toutes les commandes sont enregistrées dans `generate_handler![...]` de `src-tauri/src/lib.rs:59`. Les erreurs remontent en `String` (`map_err_frontend`). **Ajouter une commande = fonction `#[tauri::command]` dans `lib.rs` + l'ajouter au `generate_handler!` + wrapper dans `web/src/api/commands.ts`.**
+Le front appelle le back exclusivement via `invoke("<commande>", {...})` (`@tauri-apps/api/core`). Toutes les commandes sont enregistrées dans `generate_handler![...]` de `src-tauri/src/lib.rs`. Les erreurs remontent en `String` (`map_err_frontend`). **Ajouter une commande = fonction `#[tauri::command]` dans `lib.rs` + l'ajouter au `generate_handler!` + wrapper dans `web/src/api/commands.ts`.**
 
 Commandes principales (non exhaustif) :
 - Sources : `get_m3u8`, `get_m3u8_from_link`, `get_xtream`, `refresh_source`, `refresh_all`, `get_sources`, `get_enabled_sources`, `toggle_source`, `update_source`, `delete_source`, `source_name_exists`, `get_all_expiries`
@@ -126,6 +150,7 @@ Commandes principales (non exhaustif) :
 - Custom : `add_custom_channel`, `edit_custom_channel`, `delete_custom_channel`, `add_custom_group`, `edit_custom_group`, `delete_custom_group`, `add_custom_source`, `share_custom_*`, `import`, `channel_exists`, `group_exists`, `group_not_empty`, `get_custom_channel_extra_data`
 - EPG : `get_epg`, `add_epg`, `remove_epg`, `get_epg_ids`, `on_start_check_epg`
 - Restream : `start_restream`, `stop_restream`, `watch_self`, `get_network_info`, `share_restream`
+- Catalogue : `get_countries`, `get_versions`, `get_version_info`, `hide_channels`, `featured`, `resolve_poster`, `backfill_logos`, `sports_events`
 - Divers : `get_settings`, `update_settings`, `download`, `abort_download`, `backup_favs`, `restore_favs`, `delete_database`, `is_container`
 
 ### État global Rust (`types.rs::AppState`, dans un `tokio::Mutex` managé par Tauri)
@@ -135,9 +160,9 @@ Commandes principales (non exhaustif) :
 
 ### Base de données
 Tables : `sources`, `channels`, `groups`, `settings` (key/value), `channel_http_headers`, `epg`, `seasons`.
-- Structure initiale dans `sql.rs::create_structure`, puis **migrations séquentielles** dans `sql.rs::apply_migrations` (vec de `M::up`). **Ne jamais modifier une migration existante : toujours en ajouter une à la fin.**
+- Structure initiale dans `sql.rs::create_structure`, puis **migrations séquentielles** dans `sql.rs::migrations` (vec de `M::up`, 13 à ce jour). **Ne jamais modifier une migration existante : toujours en ajouter une à la fin.**
 - Index unique chaînes : `(name, source_id, url, series_id, season_id)`
-- Pagination : `PAGE_SIZE = 36` (`sql.rs:22`), `Filters.page` commence à 1.
+- Pagination : `PAGE_SIZE = 36` (`sql.rs`), `Filters.page` commence à 1.
 - Un refresh de source fait un `wipe` puis réinsère, en **préservant** favoris/hidden/last_watched via `get_preserve` / `restore_preserve`.
 
 ### « Enums » partagés (const `u8` côté Rust, `enum` TS côté front — à garder synchronisés)
@@ -150,7 +175,7 @@ Tables : `sources`, `channels`, `groups`, `settings` (key/value), `channel_http_
 `features/actions/use-play.ts` → `invoke("play")` → `mpv.rs::play` : récupère la source, applique `max_streams`, construit les args (cache, record, volume, headers HTTP / user-agent, hwdec, gpu-next, mpvParams utilisateur parsés via `shell-words`/`winsplit`), lance mpv en `tokio::process`, annulable via `CancellationToken`. Résolution des binaires : `utils::get_bin` (Windows : dossier deps embarqué ; macOS : `find_macos_bin` cherche Homebrew/MacPorts car l'app GUI n'a pas le PATH du shell).
 
 ### Réglages (`settings.rs`)
-Clés : `mpvParams`, `useStreamingCaching`, `recordingPath`, `defaultView`, `volume`, `refreshOnStart`, `restreamPort`, `enableTrayIcon` (forcé `false` sur Linux), `zoom`, `defaultSort`, `enableHWDEC`, `alwaysAskSave`, `enableGPU`, `preferredVersion`. Ajouter un réglage = const + `get_settings` + `update_settings` + struct `Settings` (`types.rs`) + type dans `web/src/api/types.ts` + UI `features/settings/SettingsPage.tsx`.
+Clés : `mpvParams`, `useStreamingCaching`, `recordingPath`, `defaultView`, `volume`, `refreshOnStart`, `restreamPort`, `enableTrayIcon` (forcé `false` sur Linux), `zoom`, `defaultSort`, `enableHWDEC`, `alwaysAskSave`, `enableGPU`, `preferredVersion`, `defaultCountry`, `tmdbApiKey` (stockée en clair dans la base). Ajouter un réglage = const + `get_settings` + `update_settings` + struct `Settings` (`types.rs`) + type dans `web/src/api/types.ts` + UI `features/settings/SettingsPage.tsx`.
 
 ### Regroupement des versions
 Les fournisseurs publient un même film/série plusieurs fois (VF, VOSTFR, 4K...). Les grilles Films et Séries (onglet « Tout ») et les pages de catégorie qui ne listent que des films et/ou des séries affichent une carte par titre avec un badge du nombre de versions.
@@ -161,29 +186,57 @@ Les fournisseurs publient un même film/série plusieurs fois (VF, VOSTFR, 4K...
 - **Activation** : les colonnes ne sont remplies qu'au (re)import. Une base existante n'est donc regroupée qu'**après le rafraîchissement d'une source Xtream** (le tmdb vient de `get_vod_streams` / `get_series`) ; M3U et Custom n'ont pas de tmdb.
 - **Vérification sur données réelles** : test ignoré `versions::tests::real_lists_labels` (`OTV_SERIES=... OTV_VOD=... cargo test --lib real_lists_labels -- --ignored --nocapture`) sur les listes brutes du fournisseur ; sans catégorie, seuls les marqueurs du nom comptent (environ 48 % de `?` sur les séries, 31,5 % sur les films).
 
+### Filtre par pays (`country.rs`, `web/src/lib/countries.ts`)
+- Le pays n'est pas stocké : `country::country_code` le lit dans le **nom de la catégorie** à chaque requête, d'abord le préfixe (`|FR|`, `[UK]`, `FR:`), sinon le premier mot écrit en toutes lettres (`FRANCE SÉRIES` → FR, table `SPELLED_OUT`, avec les fautes vues chez le fournisseur). `country::sql_filter` le traduit en liste d'identifiants de catégories ; un pays sans catégorie ne renvoie rien.
+- **Pays par défaut** : réglage `defaultCountry`, choisi à l'ajout d'une source ou dans Réglages. Il s'applique à TV en direct, Films, Séries, et sur l'accueil à la bannière et aux rangées Films / Séries ; ni à l'historique ni aux favoris.
+- **Choix par page** : gardé en `localStorage` (`country:live|movies|series`, `*` = « Tous » explicite), effacé quand le pays par défaut change.
+- Si une page paraît vide ou incomplète, regarder d'abord comment ses catégories sont nommées : c'est ce qui avait fait disparaître toutes les séries de l'accueil.
+- Le Québec a son propre code, `QC`, distinct du Canada (`CA`).
+
+### TMDB (`tmdb.rs`, `web/src/features/browse/Billboard.tsx`)
+Rien ne s'active sans clé (Réglages → Clé TMDB, clé v3 ou jeton v4).
+- **Bannière** (`featured`) : 3 pages de tendances de la semaine, rapprochées du catalogue par id TMDB (`sql::search_ranked`) avec le filtre de pays, 10 titres au plus, textes en français. Accueil : films à gauche, séries à droite (`SplitBillboard`) ; Films et Séries : une seule bannière, masquée pendant une recherche. Tendances gardées 3 h en mémoire.
+- Sans clé ou sans correspondance, l'accueil retombe sur un favori ou l'historique en grand, et sur les rangées Films / Séries du fournisseur.
+- **Affiches de secours** (`resolve_poster`) : seulement si l'image du fournisseur est inutilisable ; cherchées par id puis par titre et année, puis **écrites dans `channels.image`**.
+- La bannière exige l'id TMDB du fournisseur, donc une source Xtream (voir « Regroupement des versions ») ; les affiches de secours s'en passent.
+
+### Logos de chaînes (`logos.rs`, `logo_catalog.rs`)
+Catalogue iptv-org téléchargé dans le cache (valable 7 jours). Colonne `channels.logo`, remplie à l'import et complétée au démarrage (`backfill_logos`) : `NULL` = jamais examinée, vide = pas de correspondance. Le front affiche ce logo, puis à défaut l'image du fournisseur (`lib/channel-image.ts`). Les chaînes custom gardent leur image.
+
+### Football (`sports.rs`, `web/src/features/sports/`)
+Bandeau en haut de TV en direct (onglet « Tout », hors recherche). Il suit le pays de la page, ou FR si « Tous ».
+- **Calendrier** : API SportScore, sans clé. Une requête = un jour et une compétition (15 compétitions, liste `COMPETITIONS`). Elle refuse au-delà d'une soixantaine de requêtes d'affilée : elles sont espacées de 60 ms, 4 à la fois, et retentées sur 429 ou 5xx. Ses conditions demandent un **lien visible** : garder « Données SportScore ».
+- **Matchs affichés** : en cours et 48 h à venir. S'il n'y en a aucun, le premier jour avec des matchs dans les 14 jours suivants (`upcoming`, « prochains matchs »). Un calendrier vide ou injoignable est annoncé, jamais masqué.
+- **Compétitions secondaires** (`always: false`) : un match sans chaîne trouvée n'apparaît que s'il n'y a rien d'autre à montrer. Les matchs de la France apparaissent toujours.
+- **Chaîne de diffusion** : SportScore ne la donne pas. On lit le guide Xtream des chaînes de `STATIONS` (Canal+, beIN, Ligue 1+, DAZN, TF1…) et on cherche un programme nommant les équipes autour du coup d'envoi ; à défaut, une chaîne événementielle au nom du match. Les guides se chargent en arrière-plan, 2 à la fois (`pending`, le front redemande toutes les 4 s) : une chaîne peut donc arriver après le match.
+- **Noms d'équipes** : table `TEAMS` (nom du calendrier → nom français et variantes). Un match sans chaîne vient souvent d'une variante manquante.
+- **Variante choisie** : FHD, HD, 4K, sans mention, puis SD (`quality_rank`). La HD passe avant la 4K par choix : elle est plus légère.
+- Cache en mémoire : 30 min pour les matchs (2 min si un match est en cours, 6 h pour les jours lointains), 30 min pour les guides (6 h si la chaîne n'en a pas).
+
 ### Raccourcis clavier (`web/src/hooks/use-shortcuts.ts`)
 `Ctrl/Cmd+F` recherche · `Ctrl+A` All · `Ctrl+S` Categories · `Ctrl+D` History · `Ctrl+R` Favorites · `Ctrl+Q/W/E` toggle live/films/séries · flèches = navigation entre tuiles. Échap/Retour arrière = retour (`hooks/use-back-key.ts`), F1 = aide (`ShortcutsDialog`).
 
 ---
 
 ## 6. CI / Distribution
-- `buildAndUpload.yml` : déclenché sur **tout push** et PR vers main ; matrice `ubuntu-22.04` + `windows-latest` (Node 22, pnpm via `pnpm/action-setup`). Windows télécharge mpv (nightly), ffmpeg (BtbN), yt-dlp pour les embarquer dans le MSI. Upload MSI / DEB / RPM (+ étapes DMG présentes).
+- `buildAndUpload.yml` : déclenché sur **tout push** et PR vers main ; matrice `ubuntu-22.04` + `windows-latest` (Node 22, pnpm via `pnpm/action-setup`). Windows télécharge mpv (nightly), ffmpeg (BtbN), yt-dlp pour les embarquer dans le MSI. Upload MSI / DEB / RPM (+ étapes DMG présentes, mais aucun Mac dans la matrice). Installeurs gardés 60 jours.
+- Rust n'est pas figé dans la CI (`setup-rust-toolchain`, stable du jour) : une nouvelle version peut casser une dépendance, comme `wl-clipboard-rs` 0.8.1 sous Linux (corrigé en 0.8.2).
 - `buildDocker.yml` : build & push vers **GHCR** (`ghcr.io/fredolx/open-tv` upstream). Déclenchement manuel uniquement : le fork ne peut pas publier sous ce nom, tags à adapter avant de le réactiver.
 - Flatpak (`flatpak/`), AUR, stores Microsoft/Apple/Google : tout est lié à l'upstream.
-
-⚠️ Sur le fork, les workflows tourneront sur les pushes de `maxenceboissieux/open-tv-enhanced` : vérifier secrets / noms d'images avant d'activer Actions.
 
 ---
 
 ## 7. Points d'attention / dette repérée
 1. `src-tauri/src/stalker.rs` vide et non référencé — piste naturelle pour un « enhancement » (support portail Stalker/MAC) ou à supprimer.
 2. Gestionnaire unique : pnpm (lockfiles racine et `web/`).
-3. Tests front : Vitest couvre les features principales ; peu de tests Rust (`m3u.rs`, `utils.rs`).
+3. Aucun test ne couvre l'app lancée pour de vrai (lecture mpv, restream, installeurs) : à vérifier à la main.
 4. Bundle JS > 500 kB (pas de code-splitting pour l'instant).
 5. Signature macOS, image Docker, Flatpak, README : tous pointent encore vers l'upstream.
 6. `security.csp = null` dans `tauri.conf.json`.
 7. `Filters.page` est un `u8` → limite à 255 pages × 36 = 9180 résultats paginables.
-8. Fichier `sql.rs` monolithique (~1800 lignes) : la plupart des requêtes y sont construites à la main (placeholders dynamiques, LIKE / keywords).
+8. Fichier `sql.rs` monolithique (~2900 lignes, tests compris) : la plupart des requêtes y sont construites à la main (placeholders dynamiques, LIKE / keywords).
+9. Le User-Agent envoyé aux fournisseurs est toujours « Fred TV » (`utils::DEFAULT_USER_AGENT`), et les enregistrements vont par défaut dans `open-tv/` du dossier Vidéos.
+10. `title` et `lang` sont calculés à l'import : après un changement dans `versions.rs` ou `country.rs`, il faut rafraîchir la source pour les voir.
 
 ---
 
@@ -191,13 +244,14 @@ Les fournisseurs publient un même film/série plusieurs fois (VF, VOSTFR, 4K...
 - Prettier (`.prettierrc.json`), `.editorconfig` présents.
 - Rust : fonctions `Result<T>` (`anyhow`) dans les modules, conversion en `Result<T, String>` uniquement dans `lib.rs`. Transactions via `sql::do_tx`.
 - TS : appels `invoke` centralisés dans `web/src/api/commands.ts`, données serveur via TanStack Query, état global via Zustand, toasts via sonner, erreurs via `ErrorDialog`. Tests à côté du code.
-- Commits upstream courts, en anglais, minuscules (« add copyurl », « fix mpv params »), merge via PR.
+- Commits en anglais au format `type(portée): résumé` (`feat(sports): …`), une branche par sujet, merge via PR vers `main` du fork.
+- `gh pr create` : préciser `-R maxenceboissieux/open-tv-enhanced`, sinon la PR peut viser l'upstream.
 
 ---
 
 ## 9. État actuel & prochaines étapes
-- **État** : front Angular supprimé, front React (`web/`) par défaut dans Tauri (`pnpm dev` / `pnpm build`). Vérification visuelle finale à faire par l'utilisateur sur sa base existante.
-- **À faire** : adapter workflows Docker/GHCR et signature macOS, `stalker.rs` vide à implémenter ou supprimer.
+- **État** (2026-12-23) : tout est dans `main` (PR n° 1 refonte React et fonctions de novembre, n° 2 identité propre). Builds Windows et Linux verts ; les installeurs n'ont pas été installés pour essai. Bandeau foot validé à l'écran ; bannière d'accueil et page Réglages pas encore confirmées.
+- **À faire** : signature et build macOS, image Docker sous un nom propre au fork, README, `stalker.rs` à implémenter ou supprimer.
 
 ---
 

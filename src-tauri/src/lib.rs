@@ -79,7 +79,6 @@ pub fn run() {
             get_versions,
             get_version_info,
             resolve_poster,
-            trending,
             featured,
             sports_events,
             hide_channels,
@@ -315,23 +314,6 @@ async fn get_version_info(channel: Channel) -> Result<types::VersionInfo, String
 #[tauri::command(async)]
 async fn resolve_poster(channel_id: i64) -> Result<Option<String>, String> {
     tmdb::resolve_poster(channel_id).await.map_err(map_err_frontend)
-}
-
-/// The week's trending titles found in the catalogue (one card each, TMDB order); None
-/// without a TMDB key
-#[tauri::command(async)]
-async fn trending(filters: Filters) -> Result<Option<Vec<Channel>>, String> {
-    let media = filters
-        .media_types
-        .as_ref()
-        .and_then(|t| t.first().copied())
-        .ok_or("no media type")?;
-    let Some(ids) = tmdb::trending_ids(media).await.map_err(map_err_frontend)? else {
-        return Ok(None);
-    };
-    sql::search_ranked(filters, &ids, 20)
-        .map(Some)
-        .map_err(map_err_frontend)
 }
 
 /// The billboard: the week's top trending titles of the catalogue with TMDB details; None
